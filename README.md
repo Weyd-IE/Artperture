@@ -14,7 +14,7 @@ Open any photo from your device or share straight from your camera/gallery app, 
 | :---: | :---: |
 | ![Sunset Swirls](https://github.com/user-attachments/assets/79023afe-b480-4481-bad6-fd1ebdf96c94) | ![Cloth Warp](https://github.com/user-attachments/assets/64e66d41-0b2f-4549-ad1a-35cf0500abe7) |
 
-| Stained Glass Mosaic (Sky Mask) | Shattered Glass (Background Mask) |
+| Stained Glass Mosaic (Sky Mask) | Cubism (Background Mask) |
 | :---: | :---: |
 | ![Stained Glass Mosaic](https://github.com/user-attachments/assets/9fdef553-4bdc-4337-85a1-b2ab449cbfa7) | ![Shattered Glass Background](https://github.com/user-attachments/assets/80a50e6e-0537-4ba9-8e2a-7ff909b67151) |
 
