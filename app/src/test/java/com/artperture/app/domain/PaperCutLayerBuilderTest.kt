@@ -52,25 +52,26 @@ class PaperCutLayerBuilderTest {
     }
 
     @Test
-    fun composeLayerHeightMapRespectsVisibilityAndReordering() {
+    fun composeMultiLayerHeightMapRespectsVisibilityReorderingAndLegacyIds() {
         val w = 8
         val h = 8
         val labels = IntArray(w * h) { idx -> if (idx / w < 4) 0 else 1 }
+        val autoMasks = PaperCutLayerBuilder.extractAutoLayerMasks(labels, w, h, layerCount = 2)
         val layers = listOf(
-            PaperCutLayer(id = "auto_0", name = "Sky", visible = true, orderIndex = 0, autoBandIndex = 0),
-            PaperCutLayer(id = "auto_1", name = "Subject", visible = false, orderIndex = 1, autoBandIndex = 1),
+            PaperCutLayer(id = "0", name = "Sky", visible = true, orderIndex = 0, autoBandIndex = null),
+            PaperCutLayer(id = "1", name = "Subject", visible = false, orderIndex = 1, autoBandIndex = null),
         )
 
-        val hiddenMap = PaperCutLayerBuilder.composeLayerHeightMap(labels, w, h, layers, layerCount = 2)
-        // When layer 1 is hidden, it drops back to layer 0's height
+        val hiddenMap = PaperCutLayerBuilder.composeMultiLayerHeightMap(autoMasks, layers, w, h)
+        // When layer 1 is hidden, it stays at layer 0's height; legacy numeric IDs resolve to auto_0/auto_1
         assertEquals(hiddenMap.alpha[0], hiddenMap.alpha[7 * w])
 
         // Reordering layer 0 in front of layer 1 flips relative heights
         val reordered = listOf(
-            PaperCutLayer(id = "auto_0", name = "Sky", visible = true, orderIndex = 1, autoBandIndex = 0),
-            PaperCutLayer(id = "auto_1", name = "Subject", visible = true, orderIndex = 0, autoBandIndex = 1),
+            PaperCutLayer(id = "0", name = "Sky", visible = true, orderIndex = 1, autoBandIndex = null),
+            PaperCutLayer(id = "1", name = "Subject", visible = true, orderIndex = 0, autoBandIndex = null),
         )
-        val reorderedMap = PaperCutLayerBuilder.composeLayerHeightMap(labels, w, h, reordered, layerCount = 2)
+        val reorderedMap = PaperCutLayerBuilder.composeMultiLayerHeightMap(autoMasks, reordered, w, h)
         val h0 = reorderedMap.alpha[0].toInt() and 0xFF
         val h1 = reorderedMap.alpha[7 * w].toInt() and 0xFF
         assertTrue("Expected reordered layer 0 ($h0) > layer 1 ($h1)", h0 > h1)

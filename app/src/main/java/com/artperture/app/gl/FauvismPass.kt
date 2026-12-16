@@ -17,7 +17,8 @@ class FauvismPass(context: Context) : RenderPass<FauvismConfig> {
         isFirstPass: Boolean,
     ): Int {
         if (!config.enabled || config.opacity <= 0.001f) return 0
-        return 24
+        val resScale = maxOf(minOf(fullWidth, fullHeight) / 900f, 0.65f)
+        return (24f * resScale).toInt().coerceIn(24, 128)
     }
 
     override fun render(context: PassContext, config: FauvismConfig) {

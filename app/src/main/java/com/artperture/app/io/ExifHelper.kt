@@ -39,9 +39,11 @@ object ExifHelper {
      * sets orientation to normal (pixels already baked upright on decode), and strips GPS.
      */
     fun copyMetadata(context: Context, sourceUri: Uri, destJpegFile: File) {
-        val srcExif = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
-            runCatching { ExifInterface(stream) }.getOrNull()
-        }
+        val srcExif = runCatching {
+            context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream)
+            }
+        }.getOrNull()
 
         val destExif = ExifInterface(destJpegFile)
         if (srcExif != null) {

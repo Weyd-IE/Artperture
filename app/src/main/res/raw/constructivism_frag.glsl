@@ -180,7 +180,7 @@ void main() {
         vec2 focalAsp = uFocalPoint * aspectScale;
         vec2 dFocal = vGlobalUv * aspectScale - focalAsp;
         float dist = length(dFocal);
-        float ang = atan(dFocal.y, dFocal.x) - uAngleRad;
+        float ang = ((abs(dFocal.x) + abs(dFocal.y) > 1e-6) ? atan(dFocal.y, dFocal.x) : 0.0) - uAngleRad;
 
         float rayWave = cos(ang * 12.0);
         float rays = smoothstep(0.45, 0.52, rayWave) * smoothstep(0.04, 0.18, dist);

@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,15 +97,26 @@ fun PreviewCanvasView(
     onApplyPolygon: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val renderer = remember(context) { PreviewGlRenderer(context) }
+    val appContext = LocalContext.current.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val renderer = remember(appContext) { PreviewGlRenderer(appContext) }
     val glViewHolder = remember { arrayOfNulls<GLSurfaceView>(1) }
     val uploadedBitmapRef = remember { arrayOfNulls<Bitmap>(1) }
     val uploadedMaskRef = remember { arrayOfNulls<MaskData>(1) }
     val uploadedLayerMapRef = remember { arrayOfNulls<MaskData>(1) }
 
-    DisposableEffect(renderer) {
+    DisposableEffect(lifecycleOwner, renderer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glViewHolder[0]?.onResume()
+                Lifecycle.Event.ON_PAUSE -> glViewHolder[0]?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            glViewHolder[0]?.onPause()
             glViewHolder[0]?.queueEvent { renderer.release() }
         }
     }
@@ -154,11 +168,11 @@ fun PreviewCanvasView(
                     uploadedBitmapRef[0] = bitmap
                     renderer.setBitmap(bitmap)
                 }
-                if (maskData != uploadedMaskRef[0]) {
+                if (maskData !== uploadedMaskRef[0]) {
                     uploadedMaskRef[0] = maskData
                     renderer.setMask(maskData)
                 }
-                if (layerMapData != uploadedLayerMapRef[0]) {
+                if (layerMapData !== uploadedLayerMapRef[0]) {
                     uploadedLayerMapRef[0] = layerMapData
                     renderer.setLayerMap(layerMapData)
                 }
@@ -237,27 +251,31 @@ fun PreviewCanvasView(
                                 latestMoveFocal(uv.first, uv.second)
                             }
                         },
-                        onDoubleTap = { tap ->
-                            if (latestMaskTool != MaskTool.NONE || !latestShowHandles || latestCompare) {
-                                return@detectTapGestures
-                            }
-                            val bmp = latestBitmap ?: return@detectTapGestures
-                            val rect = fittedRectFor(bmp, size)
-                            val vortex = latestEffects.filterIsInstance<VortexSwirlConfig>().firstOrNull()
-                            if (vortex != null) {
-                                val hitIdx = findNearestAnchor(tap, vortex, rect, size, hitRadiusPx)
-                                if (hitIdx >= 0) {
-                                    latestRemoveAnchor(hitIdx)
+                        onDoubleTap = if (maskTool == MaskTool.NONE) {
+                            { tap ->
+                                if (!latestShowHandles || latestCompare) {
+                                    return@detectTapGestures
                                 }
-                                return@detectTapGestures
-                            }
-                            val cloth = latestEffects.filterIsInstance<ClothWarpConfig>().firstOrNull()
-                            if (cloth != null && cloth.points.size > 1) {
-                                val hit = findNearestClothHandle(tap, cloth, rect, size, hitRadiusPx)
-                                if (hit != null) {
-                                    latestRemoveCloth(hit.first)
+                                val bmp = latestBitmap ?: return@detectTapGestures
+                                val rect = fittedRectFor(bmp, size)
+                                val vortex = latestEffects.filterIsInstance<VortexSwirlConfig>().firstOrNull()
+                                if (vortex != null) {
+                                    val hitIdx = findNearestAnchor(tap, vortex, rect, size, hitRadiusPx)
+                                    if (hitIdx >= 0) {
+                                        latestRemoveAnchor(hitIdx)
+                                    }
+                                    return@detectTapGestures
+                                }
+                                val cloth = latestEffects.filterIsInstance<ClothWarpConfig>().firstOrNull()
+                                if (cloth != null && cloth.points.size > 1) {
+                                    val hit = findNearestClothHandle(tap, cloth, rect, size, hitRadiusPx)
+                                    if (hit != null) {
+                                        latestRemoveCloth(hit.first)
+                                    }
                                 }
                             }
+                        } else {
+                            null
                         },
                     )
                 }

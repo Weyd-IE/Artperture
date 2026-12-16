@@ -51,6 +51,40 @@ class CubeLutParserTest {
         CubeLutParser.parse("LUT_3D_SIZE 1\n0.0 0.0 0.0")
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNaNEntries() {
+        val badCube = """
+            LUT_3D_SIZE 2
+            NaN 0.0 0.0
+            1.0 0.0 0.0
+            0.0 1.0 0.0
+            1.0 1.0 0.0
+            0.0 0.0 1.0
+            1.0 0.0 1.0
+            0.0 1.0 1.0
+            1.0 1.0 1.0
+        """.trimIndent()
+        CubeLutParser.parse(badCube)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvertedDomainRange() {
+        val badCube = """
+            DOMAIN_MIN 1.0 0.0 0.0
+            DOMAIN_MAX 0.5 1.0 1.0
+            LUT_3D_SIZE 2
+            0.0 0.0 0.0
+            1.0 0.0 0.0
+            0.0 1.0 0.0
+            1.0 1.0 0.0
+            0.0 0.0 1.0
+            1.0 0.0 1.0
+            0.0 1.0 1.0
+            1.0 1.0 1.0
+        """.trimIndent()
+        CubeLutParser.parse(badCube)
+    }
+
     @Test
     fun builtInLutsHaveValidSizeAndNormalizedValues() {
         listOf(

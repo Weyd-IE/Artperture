@@ -48,17 +48,24 @@ class TiledEglExporter(private val context: Context) {
         val totalTilesAll = tilesPerChunk * chunks.size
 
         var currentInput = sourceBitmap
-        for (chunkIndex in chunks.indices) {
-            val chunk = chunks[chunkIndex]
-            val offset = chunkIndex * tilesPerChunk
-            currentInput = renderChunkTiled(
-                sourceBitmap = currentInput,
-                chunkStages = chunk,
-            ) { localTile ->
-                onTileProgress(offset + localTile, totalTilesAll)
+        try {
+            for (chunkIndex in chunks.indices) {
+                val chunk = chunks[chunkIndex]
+                val offset = chunkIndex * tilesPerChunk
+                currentInput = renderChunkTiled(
+                    sourceBitmap = currentInput,
+                    chunkStages = chunk,
+                ) { localTile ->
+                    onTileProgress(offset + localTile, totalTilesAll)
+                }
             }
+            return currentInput
+        } catch (t: Throwable) {
+            if (currentInput !== sourceBitmap && !currentInput.isRecycled) {
+                currentInput.recycle()
+            }
+            throw t
         }
-        return currentInput
     }
 
     private fun renderChunkTiled(
@@ -104,90 +111,95 @@ class TiledEglExporter(private val context: Context) {
             val rows = ceil(fullHeight.toDouble() / TILE_SIZE).toInt().coerceAtLeast(1)
 
             val outputBitmap = Bitmap.createBitmap(fullWidth, fullHeight, Bitmap.Config.ARGB_8888)
-            val rgbaBuffer = ByteBuffer
-                .allocateDirect(TILE_SIZE * TILE_SIZE * 4)
-                .order(ByteOrder.nativeOrder())
-            val argbPixels = IntArray(TILE_SIZE * TILE_SIZE)
+            try {
+                val rgbaBuffer = ByteBuffer
+                    .allocateDirect(TILE_SIZE * TILE_SIZE * 4)
+                    .order(ByteOrder.nativeOrder())
+                val argbPixels = IntArray(TILE_SIZE * TILE_SIZE)
 
-            var tileCounter = 0
-            for (ty in 0 until rows) {
-                val tileY = ty * TILE_SIZE
-                val copyH = minOf(TILE_SIZE, fullHeight - tileY)
+                var tileCounter = 0
+                for (ty in 0 until rows) {
+                    val tileY = ty * TILE_SIZE
+                    val copyH = minOf(TILE_SIZE, fullHeight - tileY)
 
-                for (tx in 0 until cols) {
-                    val tileX = tx * TILE_SIZE
-                    val copyW = minOf(TILE_SIZE, fullWidth - tileX)
+                    for (tx in 0 until cols) {
+                        val tileX = tx * TILE_SIZE
+                        val copyW = minOf(TILE_SIZE, fullWidth - tileX)
 
-                    val padLeft = minOf(halo, tileX)
-                    val padTop = minOf(halo, tileY)
-                    val padRight = minOf(halo, fullWidth - (tileX + copyW))
-                    val padBottom = minOf(halo, fullHeight - (tileY + copyH))
+                        val padLeft = minOf(halo, tileX)
+                        val padTop = minOf(halo, tileY)
+                        val padRight = minOf(halo, fullWidth - (tileX + copyW))
+                        val padBottom = minOf(halo, fullHeight - (tileY + copyH))
 
-                    val fboX = tileX - padLeft
-                    val fboY = tileY - padTop
-                    val fboW = copyW + padLeft + padRight
-                    val fboH = copyH + padTop + padBottom
+                        val fboX = tileX - padLeft
+                        val fboY = tileY - padTop
+                        val fboW = copyW + padLeft + padRight
+                        val fboH = copyH + padTop + padBottom
 
-                    val tileTarget = outputPool.acquire(
-                        slotIndex = 0,
-                        width = fboW,
-                        height = fboH,
-                        internalFormat = GLES30.GL_RGBA8,
-                    )
+                        val tileTarget = outputPool.acquire(
+                            slotIndex = 0,
+                            width = fboW,
+                            height = fboH,
+                            internalFormat = GLES30.GL_RGBA8,
+                        )
 
-                    val tileUvRect = TileUvRect(
-                        uOffset = fboX.toFloat() / fullWidth.toFloat(),
-                        vOffset = fboY.toFloat() / fullHeight.toFloat(),
-                        uScale = fboW.toFloat() / fullWidth.toFloat(),
-                        vScale = fboH.toFloat() / fullHeight.toFloat(),
-                    )
+                        val tileUvRect = TileUvRect(
+                            uOffset = fboX.toFloat() / fullWidth.toFloat(),
+                            vOffset = fboY.toFloat() / fullHeight.toFloat(),
+                            uScale = fboW.toFloat() / fullWidth.toFloat(),
+                            vScale = fboH.toFloat() / fullHeight.toFloat(),
+                        )
 
-                    pipeline.renderStages(
-                        sourceTexId = sourceTexId,
-                        stages = renderStages,
-                        fullWidth = fullWidth,
-                        fullHeight = fullHeight,
-                        bypassEffects = false,
-                        targetFboId = tileTarget.fboId,
-                        viewportX = 0,
-                        viewportY = 0,
-                        viewportWidth = fboW,
-                        viewportHeight = fboH,
-                        tileUvRect = tileUvRect,
-                        fboWidth = fboW,
-                        fboHeight = fboH,
-                    )
+                        pipeline.renderStages(
+                            sourceTexId = sourceTexId,
+                            stages = renderStages,
+                            fullWidth = fullWidth,
+                            fullHeight = fullHeight,
+                            bypassEffects = false,
+                            targetFboId = tileTarget.fboId,
+                            viewportX = 0,
+                            viewportY = 0,
+                            viewportWidth = fboW,
+                            viewportHeight = fboH,
+                            tileUvRect = tileUvRect,
+                            fboWidth = fboW,
+                            fboHeight = fboH,
+                        )
 
-                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, tileTarget.fboId)
-                    GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
-                    rgbaBuffer.clear()
-                    GLES30.glReadPixels(
-                        padLeft,
-                        padTop,
-                        copyW,
-                        copyH,
-                        GLES30.GL_RGBA,
-                        GLES30.GL_UNSIGNED_BYTE,
-                        rgbaBuffer,
-                    )
+                        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, tileTarget.fboId)
+                        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+                        rgbaBuffer.clear()
+                        GLES30.glReadPixels(
+                            padLeft,
+                            padTop,
+                            copyW,
+                            copyH,
+                            GLES30.GL_RGBA,
+                            GLES30.GL_UNSIGNED_BYTE,
+                            rgbaBuffer,
+                        )
 
-                    val pixelCount = copyW * copyH
-                    rgbaBuffer.rewind()
-                    for (i in 0 until pixelCount) {
-                        val r = rgbaBuffer.get().toInt() and 0xFF
-                        val g = rgbaBuffer.get().toInt() and 0xFF
-                        val b = rgbaBuffer.get().toInt() and 0xFF
-                        val a = rgbaBuffer.get().toInt() and 0xFF
-                        argbPixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                        val pixelCount = copyW * copyH
+                        rgbaBuffer.rewind()
+                        for (i in 0 until pixelCount) {
+                            val r = rgbaBuffer.get().toInt() and 0xFF
+                            val g = rgbaBuffer.get().toInt() and 0xFF
+                            val b = rgbaBuffer.get().toInt() and 0xFF
+                            val a = rgbaBuffer.get().toInt() and 0xFF
+                            argbPixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                        }
+                        outputBitmap.setPixels(argbPixels, 0, copyW, tileX, tileY, copyW, copyH)
+
+                        tileCounter++
+                        onLocalTileDone(tileCounter)
                     }
-                    outputBitmap.setPixels(argbPixels, 0, copyW, tileX, tileY, copyW, copyH)
-
-                    tileCounter++
-                    onLocalTileDone(tileCounter)
                 }
-            }
 
-            return outputBitmap
+                return outputBitmap
+            } catch (t: Throwable) {
+                if (!outputBitmap.isRecycled) outputBitmap.recycle()
+                throw t
+            }
         } finally {
             outputPool.release()
             pipeline?.release()
@@ -212,41 +224,50 @@ class TiledEglExporter(private val context: Context) {
             "Unable to initialize EGL14"
         }
 
-        val configAttribs = intArrayOf(
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val numConfigs = IntArray(1)
-        check(EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) && numConfigs[0] > 0) {
-            "No matching EGLConfig for offscreen export"
+        var context: EGLContext = EGL14.EGL_NO_CONTEXT
+        var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+        try {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfigs = IntArray(1)
+            check(EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) && numConfigs[0] > 0) {
+                "No matching EGLConfig for offscreen export"
+            }
+            val eglConfig = configs[0]!!
+
+            val contextAttribs = intArrayOf(
+                EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
+                EGL14.EGL_NONE,
+            )
+            context = EGL14.eglCreateContext(display, eglConfig, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            check(context != EGL14.EGL_NO_CONTEXT) { "Failed to create OpenGL ES 3.0 EGLContext" }
+
+            val surfaceAttribs = intArrayOf(
+                EGL14.EGL_WIDTH, 1,
+                EGL14.EGL_HEIGHT, 1,
+                EGL14.EGL_NONE,
+            )
+            surface = EGL14.eglCreatePbufferSurface(display, eglConfig, surfaceAttribs, 0)
+            check(surface != EGL14.EGL_NO_SURFACE) { "Failed to create EGL Pbuffer surface" }
+
+            check(EGL14.eglMakeCurrent(display, surface, surface, context)) {
+                "eglMakeCurrent failed"
+            }
+            return EglState(display, context, surface)
+        } catch (t: Throwable) {
+            if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+            throw t
         }
-        val eglConfig = configs[0]!!
-
-        val contextAttribs = intArrayOf(
-            EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
-            EGL14.EGL_NONE,
-        )
-        val context = EGL14.eglCreateContext(display, eglConfig, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
-        check(context != EGL14.EGL_NO_CONTEXT) { "Failed to create OpenGL ES 3.0 EGLContext" }
-
-        val surfaceAttribs = intArrayOf(
-            EGL14.EGL_WIDTH, 1,
-            EGL14.EGL_HEIGHT, 1,
-            EGL14.EGL_NONE,
-        )
-        val surface = EGL14.eglCreatePbufferSurface(display, eglConfig, surfaceAttribs, 0)
-        check(surface != EGL14.EGL_NO_SURFACE) { "Failed to create EGL Pbuffer surface" }
-
-        check(EGL14.eglMakeCurrent(display, surface, surface, context)) {
-            "eglMakeCurrent failed"
-        }
-        return EglState(display, context, surface)
     }
 
     private fun destroyHeadlessEglContext(state: EglState) {

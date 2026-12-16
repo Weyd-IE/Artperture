@@ -112,7 +112,7 @@ void main() {
         // RADIAL MODE: Irregular angular fracture wedges + spiderweb rings around uImpactPoint
         vec2 delta = (vGlobalUv - uImpactPoint) * aspectScale;
         float r = max(length(delta), 0.002);
-        float ang = atan(delta.y, delta.x);
+        float ang = (abs(delta.x) + abs(delta.y) > 1e-6) ? atan(delta.y, delta.x) : 0.0;
 
         // Integer angular bin count eliminates any fractional-density seam along -PI
         float radialFreq = clamp(uShardDensity, 4.0, 28.0);
@@ -239,8 +239,9 @@ void main() {
     shardColor *= (0.96 + 0.07 * shardRnd.x * depthAmt);
 
     // Resolution-independent anti-aliased crisp thin glass fracture + directional specular bevel glint
+    // Analytic pixel width avoids divergent fwidth() after the early-return mask branch.
     float highlight = clamp(uCrackHighlight, 0.0, 1.0);
-    float pxWidth = max(fwidth(crackDist), 0.0025);
+    float pxWidth = max(clamp(uShardDensity, 4.0, 28.0) * 0.72 / minDim, 0.0025);
     float coreWidth = pxWidth * 1.15;
     float glintOffset = pxWidth * 1.35;
 

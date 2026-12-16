@@ -129,7 +129,10 @@ object PaperCutLayerBuilder {
         }
 
         visibleLayers.forEachIndexed { visRank, layer ->
-            val mask = layerMasks[layer.id] ?: return@forEachIndexed
+            val mask = layerMasks[layer.id]
+                ?: layer.autoBandIndex?.let { layerMasks["auto_$it"] }
+                ?: layer.id.toIntOrNull()?.let { layerMasks["auto_$it"] }
+                ?: return@forEachIndexed
             if (mask.size < total) return@forEachIndexed
             val base = 0.14f + 0.84f * (visRank.toFloat() / (visCount - 1).coerceAtLeast(1))
             val layerH = (base + layer.depthOffset).coerceIn(0.05f, 1f)
@@ -143,59 +146,6 @@ object PaperCutLayerBuilder {
 
         val bytes = ByteArray(total) { i ->
             (heights[i] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
-        }
-        return MaskData(width = width, height = height, alpha = bytes)
-    }
-
-    fun composeLayerHeightMap(
-        cleanedLayers: IntArray,
-        width: Int,
-        height: Int,
-        layers: List<PaperCutLayer>,
-        layerCount: Int,
-    ): MaskData {
-        val total = width * height
-        if (width <= 0 || height <= 0 || cleanedLayers.size < total) {
-            return MaskData(0, 0, ByteArray(0))
-        }
-
-        val n = layerCount.coerceIn(2, 7)
-        val byBand = layers.mapNotNull { l ->
-            val band = l.autoBandIndex ?: l.id.removePrefix("auto_").toIntOrNull()
-            if (band != null) band to l else null
-        }.toMap()
-
-        // Map ordered visible layers smoothly to [0.12 .. 1.0]; hidden layers drop back to nearest lower visible height
-        val ordered = (0 until n).map { band ->
-            byBand[band] ?: PaperCutLayer(
-                id = "auto_$band",
-                name = "Layer ${band + 1}",
-                orderIndex = band,
-                autoBandIndex = band,
-            )
-        }.sortedBy { it.orderIndex }
-
-        val idToHeight = FloatArray(n)
-        var lastVisibleHeight = 0.02f
-        val visibleCount = ordered.count { it.visible }.coerceAtLeast(1)
-        var visRank = 0
-        for (layer in ordered) {
-            val band = layer.autoBandIndex ?: layer.id.removePrefix("auto_").toIntOrNull() ?: continue
-            if (band !in 0 until n) continue
-            if (layer.visible) {
-                val base = 0.14f + 0.84f * (visRank.toFloat() / (visibleCount - 1).coerceAtLeast(1))
-                val h = (base + layer.depthOffset).coerceIn(0.05f, 1f)
-                idToHeight[band] = h
-                lastVisibleHeight = h
-                visRank++
-            } else {
-                idToHeight[band] = lastVisibleHeight
-            }
-        }
-
-        val bytes = ByteArray(total) { i ->
-            val lid = cleanedLayers[i].coerceIn(0, n - 1)
-            (idToHeight[lid] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
         }
         return MaskData(width = width, height = height, alpha = bytes)
     }
@@ -297,30 +247,6 @@ object PaperCutLayerBuilder {
         return out
     }
 
-    private fun boxBlur(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val total = input.size
-        val horiz = FloatArray(total)
-        for (y in 0 until height) {
-            val row = y * width
-            for (x in 0 until width) {
-                val x0 = (x - radius).coerceAtLeast(0)
-                val x1 = (x + radius).coerceAtMost(width - 1)
-                var sum = 0f
-                for (xx in x0..x1) sum += input[row + xx]
-                horiz[row + x] = sum / (x1 - x0 + 1)
-            }
-        }
-        val vert = FloatArray(total)
-        for (y in 0 until height) {
-            val y0 = (y - radius).coerceAtLeast(0)
-            val y1 = (y + radius).coerceAtMost(height - 1)
-            val count = (y1 - y0 + 1).toFloat()
-            for (x in 0 until width) {
-                var sum = 0f
-                for (yy in y0..y1) sum += horiz[yy * width + x]
-                vert[y * width + x] = sum / count
-            }
-        }
-        return vert
-    }
+    private fun boxBlur(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray =
+        MaskProcessor.boxBlurFloat(input, width, height, radius)
 }

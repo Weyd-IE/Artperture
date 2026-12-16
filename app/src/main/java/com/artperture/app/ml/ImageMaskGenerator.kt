@@ -5,10 +5,8 @@ import android.graphics.Bitmap
 import com.artperture.app.domain.AnchorWeightProvider
 import com.artperture.app.domain.MaskProcessor
 import com.artperture.app.domain.PaperCutLayerBuilder
-import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskData
 import com.artperture.app.model.MaskMode
-import com.artperture.app.model.PaperCut3DConfig
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.framework.image.MPImage
@@ -49,6 +47,8 @@ class ImageMaskGenerator(private val context: Context) {
     private var deeplabSegmenter: ImageSegmenter? = null
     private var selfieInitAttempted = false
     private var deeplabInitAttempted = false
+    @Volatile
+    private var released = false
     private var cache: CachedMasks? = null
     private var paperCutCache: CachedPaperCut? = null
 
@@ -90,27 +90,6 @@ class ImageMaskGenerator(private val context: Context) {
     }
 
     @Synchronized
-    fun generateMask(sourceBitmap: Bitmap, config: MaskConfig): MaskData? {
-        if (config.mode == MaskMode.FULL_IMAGE) return null
-        val cached = ensureCached(sourceBitmap)
-        val raw = when (config.mode) {
-            MaskMode.SKY_ONLY -> cached.skyMask
-            MaskMode.BACKGROUND_ONLY -> cached.backgroundMask
-            MaskMode.FOREGROUND_ONLY -> cached.foregroundMask
-            MaskMode.SUBJECT_ONLY -> cached.subjectMask
-            MaskMode.CUSTOM -> FloatArray(cached.width * cached.height)
-            MaskMode.FULL_IMAGE -> return null
-        }
-        return generateMaskFromFloatBuffer(
-            rawBuffer = raw,
-            width = cached.width,
-            height = cached.height,
-            featherRadius = config.featherRadius,
-            invert = config.invert,
-        )
-    }
-
-    @Synchronized
     fun anchorWeightProvider(sourceBitmap: Bitmap, mask: MaskData?): AnchorWeightProvider {
         val cached = ensureCached(sourceBitmap)
         return MaskProcessor.buildContrastAnchorWeightProvider(
@@ -133,22 +112,6 @@ class ImageMaskGenerator(private val context: Context) {
         val cleaned = ensureCleanedPaperCutLabels(sourceBitmap, cached, n, simp)
         val masks = PaperCutLayerBuilder.extractAutoLayerMasks(cleaned, cached.width, cached.height, n)
         return Triple(cached.width, cached.height, masks)
-    }
-
-    @Synchronized
-    fun generatePaperCutLayerMap(sourceBitmap: Bitmap, config: PaperCut3DConfig): MaskData {
-        val cached = ensureCached(sourceBitmap)
-        val n = config.layerCount.coerceIn(3, 7)
-        val simp = config.edgeSimplification.coerceIn(0f, 1f)
-        val cleaned = ensureCleanedPaperCutLabels(sourceBitmap, cached, n, simp)
-
-        return PaperCutLayerBuilder.composeLayerHeightMap(
-            cleanedLayers = cleaned,
-            width = cached.width,
-            height = cached.height,
-            layers = config.layers,
-            layerCount = n,
-        )
     }
 
     private fun ensureCleanedPaperCutLabels(
@@ -190,16 +153,21 @@ class ImageMaskGenerator(private val context: Context) {
         }
     }
 
+    fun markReleased() {
+        released = true
+    }
+
     @Synchronized
     fun release() {
+        released = true
         cache = null
         paperCutCache = null
         runCatching { selfieSegmenter?.close() }
         runCatching { deeplabSegmenter?.close() }
         selfieSegmenter = null
         deeplabSegmenter = null
-        selfieInitAttempted = false
-        deeplabInitAttempted = false
+        selfieInitAttempted = true
+        deeplabInitAttempted = true
     }
 
     private fun ensureCached(sourceBitmap: Bitmap): CachedMasks {
@@ -207,6 +175,7 @@ class ImageMaskGenerator(private val context: Context) {
         if (existing != null && existing.sourceBitmap === sourceBitmap) {
             return existing
         }
+        paperCutCache = null
 
         val longEdge = maxOf(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
         val scale = (MASK_MAX_LONG_EDGE.toFloat() / longEdge.toFloat()).coerceAtMost(1f)
@@ -268,15 +237,19 @@ class ImageMaskGenerator(private val context: Context) {
         if (segmenter == null) return null
         return runCatching {
             val mpImage = BitmapImageBuilder(bitmap).build()
-            val result = segmenter.segment(mpImage)
-            val confMasks = result.confidenceMasks().orElse(emptyList())
-            when {
-                confMasks.size >= 2 -> extractMaskFloats(confMasks[0], w, h, invert = true)
-                confMasks.size == 1 -> extractMaskFloats(confMasks[0], w, h, invert = false)
-                else -> {
-                    val catOpt = result.categoryMask()
-                    if (catOpt.isPresent) extractCategorySubject(catOpt.get(), w, h) else null
+            try {
+                val result = segmenter.segment(mpImage)
+                val confMasks = result.confidenceMasks().orElse(emptyList())
+                when {
+                    confMasks.size >= 2 -> extractMaskFloats(confMasks[0], w, h, invert = true)
+                    confMasks.size == 1 -> extractMaskFloats(confMasks[0], w, h, invert = false)
+                    else -> {
+                        val catOpt = result.categoryMask()
+                        if (catOpt.isPresent) extractCategorySubject(catOpt.get(), w, h) else null
+                    }
                 }
+            } finally {
+                runCatching { mpImage.close() }
             }
         }.getOrNull()
     }
@@ -310,8 +283,9 @@ class ImageMaskGenerator(private val context: Context) {
         buffer.get(raw)
 
         if (mpMask.width == expectedW && mpMask.height == expectedH) {
-            if (invert) {
-                for (i in raw.indices) raw[i] = (1f - raw[i]).coerceIn(0f, 1f)
+            for (i in raw.indices) {
+                val v = raw[i].coerceIn(0f, 1f)
+                raw[i] = if (invert) 1f - v else v
             }
             return raw
         }
@@ -329,6 +303,7 @@ class ImageMaskGenerator(private val context: Context) {
     }
 
     private fun getOrCreateSelfieSegmenter(): ImageSegmenter? {
+        if (released) return null
         if (selfieInitAttempted) return selfieSegmenter
         selfieInitAttempted = true
         selfieSegmenter = createSegmenter(SELFIE_MODEL_PATH, confidence = true, category = false)
@@ -336,6 +311,7 @@ class ImageMaskGenerator(private val context: Context) {
     }
 
     private fun getOrCreateDeeplabSegmenter(): ImageSegmenter? {
+        if (released) return null
         if (deeplabInitAttempted) return deeplabSegmenter
         deeplabInitAttempted = true
         deeplabSegmenter = createSegmenter(DEEPLAB_MODEL_PATH, confidence = true, category = true)

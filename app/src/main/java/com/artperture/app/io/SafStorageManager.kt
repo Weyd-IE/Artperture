@@ -14,8 +14,14 @@ class SafStorageManager(private val context: Context) {
 
     fun persistTreeUri(uri: Uri) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val previous = prefs.getString(KEY_TREE_URI, null)
         context.contentResolver.takePersistableUriPermission(uri, flags)
         prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply()
+        if (previous != null && previous != uri.toString()) {
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(Uri.parse(previous), flags)
+            }
+        }
     }
 
     fun getPersistedTreeUri(): Uri? {
@@ -49,20 +55,20 @@ class SafStorageManager(private val context: Context) {
 
         val created = dir.createFile("image/jpeg", fileName)
             ?: throw IllegalStateException("Could not create $fileName in selected folder.")
-        val stream = context.contentResolver.openOutputStream(created.uri, "w")
-            ?: run {
-                created.delete()
-                throw IllegalStateException("Could not open output stream for $fileName.")
-            }
+        val stream = try {
+            context.contentResolver.openOutputStream(created.uri, "w")
+                ?: throw IllegalStateException("Could not open output stream for $fileName.")
+        } catch (t: Throwable) {
+            runCatching { created.delete() }
+            throw t
+        }
         return created to stream
     }
 
     companion object {
         private const val PREFS_NAME = "artperture_storage"
         private const val KEY_TREE_URI = "saf_tree_uri"
-        private val TIMESTAMP_FORMATTER = DateTimeFormatter
-            .ofPattern("yyyyMMdd_HHmmss")
-            .withZone(ZoneId.systemDefault())
+        private val TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
         private val ILLEGAL_FAT_CHARS = Regex("[\\\\/:*?\"<>|\\x00-\\x1F]")
 
         fun isTreeUriValid(savedUri: String?, persistedWritableUris: Set<String>): Boolean {
@@ -85,7 +91,7 @@ class SafStorageManager(private val context: Context) {
             epochMillis: Long = System.currentTimeMillis(),
         ): String {
             val base = sanitizeBaseName(originalDisplayName)
-            val stamp = TIMESTAMP_FORMATTER.format(Instant.ofEpochMilli(epochMillis))
+            val stamp = TIMESTAMP_FORMATTER.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(epochMillis))
             return "${base}_artperture_${stamp}.jpg"
         }
     }

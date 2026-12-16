@@ -620,7 +620,4 @@ object PresetCatalog {
 
     fun presetsForStyle(styleId: String): List<ArtPreset> =
         presets.filter { it.styleId == styleId }
-
-    fun defaultEffectsForStyle(styleId: String): List<EffectConfig> =
-        presetsForStyle(styleId).firstOrNull()?.effects ?: defaultPreset().effects
 }

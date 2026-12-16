@@ -103,9 +103,11 @@ void main() {
     if (spdAmt > 0.001) {
         vec2 deltaF = (vGlobalUv - uFocusPoint) * aspectScale;
         float rF = length(deltaF);
-        float ang = atan(deltaF.y, deltaF.x);
-        float sectorId = floor(ang * 58.0);
-        float sectorPhase = fract(ang * 58.0) - 0.5;
+        float ang = (abs(deltaF.x) + abs(deltaF.y) > 1e-6) ? atan(deltaF.y, deltaF.x) : 0.0;
+        float angBins = 364.0;
+        float angCoord = fract(ang / 6.2831853 + 1.0) * angBins;
+        float sectorId = floor(angCoord);
+        float sectorPhase = fract(angCoord) - 0.5;
         float rNoise = hash11(sectorId);
         float rNoise2 = hash11(sectorId * 1.7 + 9.2);
         float innerSafe = mix(0.42, 0.16, spdAmt) + rNoise * 0.18;

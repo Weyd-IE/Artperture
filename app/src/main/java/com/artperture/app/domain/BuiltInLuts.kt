@@ -2,15 +2,16 @@ package com.artperture.app.domain
 
 import com.artperture.app.io.CubeLut3D
 import com.artperture.app.model.LutGradeConfig
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
 object BuiltInLuts {
     const val LUT_SIZE = 17
 
-    private val cache = HashMap<String, CubeLut3D>()
+    private val cache = ConcurrentHashMap<String, CubeLut3D>()
 
-    fun get(lutId: String): CubeLut3D = cache.getOrPut(lutId) {
-        when (lutId) {
+    fun get(lutId: String): CubeLut3D = cache.computeIfAbsent(lutId) {
+        when (it) {
             LutGradeConfig.BUILTIN_LUT_SUNSET -> buildWarmSunset()
             LutGradeConfig.BUILTIN_LUT_CHIAROSCURO -> buildChiaroscuro()
             else -> buildStarryCobaltGold()

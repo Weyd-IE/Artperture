@@ -44,13 +44,15 @@ class AppliedFilterStackTest {
         val cloth = AppliedFilterStage("s2", PresetCatalog.STYLE_CLOTH_WARP, "Cloth", listOf(ClothWarpConfig()))
         val manga = AppliedFilterStage("s3", PresetCatalog.STYLE_MANGA, "Manga", listOf(MangaConfig()))
         val swirl = AppliedFilterStage("s4", PresetCatalog.STYLE_VORTEX_SWIRL, "Swirl", listOf(VortexSwirlConfig()))
+        val trailingBlocky = AppliedFilterStage("s5", PresetCatalog.STYLE_BLOCKY_RELIEF, "Blocky2", listOf(BlockyReliefConfig()))
 
-        // Chunk 1: [blocky], Chunk 2: [cloth, manga], Chunk 3: [swirl]
-        val chunks = AppliedFilterStackPlanner.splitIntoExportChunks(listOf(blocky, cloth, manga, swirl))
-        assertEquals(3, chunks.size)
+        // Chunk 1: [blocky], Chunk 2: [cloth, manga], Chunk 3: [swirl], Chunk 4: [trailingBlocky]
+        val chunks = AppliedFilterStackPlanner.splitIntoExportChunks(listOf(blocky, cloth, manga, swirl, trailingBlocky))
+        assertEquals(4, chunks.size)
         assertEquals(listOf("s1"), chunks[0].map { it.id })
         assertEquals(listOf("s2", "s3"), chunks[1].map { it.id })
         assertEquals(listOf("s4"), chunks[2].map { it.id })
+        assertEquals(listOf("s5"), chunks[3].map { it.id })
     }
 
     @Test

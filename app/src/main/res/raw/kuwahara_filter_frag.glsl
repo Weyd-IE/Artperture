@@ -54,8 +54,47 @@ void sampleFlowAt(vec2 gUv, out float angle, out float anisotropy) {
     float lambda1 = 0.5 * (E + G + disc);
     float lambda2 = 0.5 * (E + G - disc);
 
-    angle = 0.5 * atan(2.0 * F, diff) + swirlAngleAt(gUv);
+    float flowAng = (abs(diff) + abs(F) > 1e-6) ? (0.5 * atan(2.0 * F, diff)) : 0.0;
+    angle = flowAng + swirlAngleAt(gUv);
     anisotropy = (lambda1 + lambda2 > 1e-4) ? ((lambda1 - lambda2) / (lambda1 + lambda2)) : 0.0;
+}
+
+void accumOctant(
+    vec2 bx,
+    vec2 by,
+    vec3 origRgb,
+    float sx,
+    float sy,
+    mat2 rot,
+    vec2 pxToUv,
+    float qHalf,
+    inout vec3 finalSum,
+    inout float weightSum
+) {
+    vec3 m = origRgb;
+    vec3 s2 = origRgb * origRgb;
+
+    // 6 symmetric lattice points per octant (u*u + v*v <= 10) -> 48 taps total, 0 atan(), 0 local arrays.
+    vec2 stepX = (rot * vec2(bx.x * sx, bx.y * sy)) * pxToUv;
+    vec2 stepY = (rot * vec2(by.x * sx, by.y * sy)) * pxToUv;
+
+    vec3 c1 = texture(uSourceTex, globalToSourceUv(vGlobalUv + stepX)).rgb;
+    vec3 c2 = texture(uSourceTex, globalToSourceUv(vGlobalUv + stepX + stepY)).rgb;
+    vec3 c3 = texture(uSourceTex, globalToSourceUv(vGlobalUv + 2.0 * stepX)).rgb;
+    vec3 c4 = texture(uSourceTex, globalToSourceUv(vGlobalUv + 2.0 * stepX + stepY)).rgb;
+    vec3 c5 = texture(uSourceTex, globalToSourceUv(vGlobalUv + 3.0 * stepX)).rgb;
+    vec3 c6 = texture(uSourceTex, globalToSourceUv(vGlobalUv + 3.0 * stepX + stepY)).rgb;
+
+    m += c1 + c2 + c3 + c4 + c5 + c6;
+    s2 += c1 * c1 + c2 * c2 + c3 * c3 + c4 * c4 + c5 * c5 + c6 * c6;
+
+    const float invN = 1.0 / 7.0;
+    m *= invN;
+    vec3 v = max(s2 * invN - m * m, vec3(0.0));
+    float sigma2 = v.r + v.g + v.b;
+    float w = 1.0 / (1.0 + pow(sigma2 * 44.0, qHalf));
+    finalSum += m * w;
+    weightSum += w;
 }
 
 void main() {
@@ -85,48 +124,21 @@ void main() {
     float resScale = max(minDim / 850.0, 0.65);
     float detailScale = mix(1.0, 0.72, smoothstep(0.45, 0.85, anisotropy));
     float radius = clamp(uBrushRadius, 2.0, 9.0) * detailScale;
-    int rInt = 5;
-    vec2 pxToUv = (radius / float(rInt)) * resScale / max(uResolution, vec2(1.0));
+    vec2 pxToUv = (radius / 3.0) * resScale / max(uResolution, vec2(1.0));
 
-    // 8-sector elliptical anisotropic Kuwahara underpainting pass
-    vec3 mean[8];
-    vec3 sqMean[8];
-    float count[8];
-    for (int k = 0; k < 8; ++k) {
-        mean[k] = vec3(0.0);
-        sqMean[k] = vec3(0.0);
-        count[k] = 0.0;
-    }
-
-    for (int j = -5; j <= 5; ++j) {
-        for (int i = -5; i <= 5; ++i) {
-            float d2 = float(i * i + j * j);
-            if (d2 > 28.0) continue;
-            vec2 v = vec2(float(i) * sx, float(j) * sy);
-            vec2 offsetUv = (rot * v) * pxToUv;
-            vec3 col = texture(uSourceTex, globalToSourceUv(vGlobalUv + offsetUv)).rgb;
-
-            float phi = atan(float(j), float(i)) + 3.14159265;
-            int sector = int(floor(phi / 0.78539816)) & 7;
-            mean[sector] += col;
-            sqMean[sector] += col * col;
-            count[sector] += 1.0;
-        }
-    }
-
+    // 8-sector elliptical anisotropic Kuwahara underpainting pass (array-free, register-friendly)
     vec3 finalSum = vec3(0.0);
     float weightSum = 0.0;
-    float qSharp = clamp(uSharpness, 1.0, 16.0);
+    float qHalf = 0.5 * clamp(uSharpness, 1.0, 16.0);
 
-    for (int k = 0; k < 8; ++k) {
-        float n = max(count[k], 1.0);
-        vec3 m = mean[k] / n;
-        vec3 v = max(sqMean[k] / n - m * m, vec3(0.0));
-        float sigma2 = v.r + v.g + v.b;
-        float w = 1.0 / (1.0 + pow(sigma2 * 44.0, 0.5 * qSharp));
-        finalSum += m * w;
-        weightSum += w;
-    }
+    accumOctant(vec2( 1.0,  0.0), vec2( 0.0,  1.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2( 0.0,  1.0), vec2( 1.0,  0.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2( 0.0,  1.0), vec2(-1.0,  0.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2(-1.0,  0.0), vec2( 0.0,  1.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2(-1.0,  0.0), vec2( 0.0, -1.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2( 0.0, -1.0), vec2(-1.0,  0.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2( 0.0, -1.0), vec2( 1.0,  0.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
+    accumOctant(vec2( 1.0,  0.0), vec2( 0.0, -1.0), origColor, sx, sy, rot, pxToUv, qHalf, finalSum, weightSum);
 
     vec3 underpaint = finalSum / max(weightSum, 1e-4);
 
@@ -137,64 +149,74 @@ void main() {
         vec2 asp = uResolution / minDim;
         float shortFreq = mix(34.0, 15.0, clamp((uBrushRadius - 2.0) / 6.5, 0.0, 1.0));
         float eccFactor = clamp(uEccentricity, 0.0, 1.0);
+        float baseHalfLen = mix(0.68, 1.08, eccFactor);
+        float baseHalfWid = mix(0.48, 0.34, eccFactor);
 
         for (int layer = 0; layer < 2; ++layer) {
             float freq = (layer == 0) ? shortFreq : shortFreq * 1.18;
             vec2 layerShift = vec2(float(layer) * 0.47, float(layer) * 0.31);
+            vec2 invAspFreq = 1.0 / (asp * freq);
             vec2 gridPos = vGlobalUv * asp * freq + layerShift;
             vec2 ip = floor(gridPos);
 
             float bestCov = 0.0;
             float bestPriority = -1.0;
-            vec3 bestCol = underpaint;
+            vec2 bestCUv = vGlobalUv;
+            float bestAcrossNorm = 0.0;
+            float bestNormDist = 1.0;
+            float bestRndY = 0.5;
 
             for (int dy = -1; dy <= 1; ++dy) {
                 for (int dx = -1; dx <= 1; ++dx) {
                     vec2 cellId = ip + vec2(float(dx), float(dy));
                     vec2 rnd = hash22(cellId + vec2(float(layer) * 19.3, 7.1));
-                    vec2 cGrid = cellId + 0.16 + 0.68 * rnd;
-                    vec2 cUv = clamp((cGrid - layerShift) / (asp * freq), 0.0, 1.0);
+                    float priority = rnd.x + float(layer) * 0.25;
+                    if (priority <= bestPriority) continue;
 
+                    vec2 cGrid = cellId + 0.16 + 0.68 * rnd;
+                    vec2 diff = gridPos - cGrid;
+                    float maxHalfLen = baseHalfLen * (0.85 + 0.28 * rnd.x);
+                    if (dot(diff, diff) >= maxHalfLen * maxHalfLen) continue;
+
+                    vec2 cUv = clamp((cGrid - layerShift) * invAspFreq, 0.0, 1.0);
                     float cAngle;
                     float cAniso;
                     sampleFlowAt(cUv, cAngle, cAniso);
                     float ca = cos(cAngle);
                     float sa = sin(cAngle);
 
-                    vec2 diff = gridPos - cGrid;
                     float along = diff.x * ca + diff.y * sa;
                     float across = -diff.x * sa + diff.y * ca;
 
                     float edgeTight = mix(1.0, 0.72, smoothstep(0.45, 0.85, cAniso));
-                    float halfLen = mix(0.68, 1.08, eccFactor) * (0.85 + 0.28 * rnd.x) * edgeTight;
-                    float halfWid = mix(0.48, 0.34, eccFactor) * (0.88 + 0.24 * rnd.y) * edgeTight;
+                    float halfLen = maxHalfLen * edgeTight;
+                    float halfWid = baseHalfWid * (0.88 + 0.24 * rnd.y) * edgeTight;
 
                     float normDist = length(vec2(along / max(halfLen, 0.1), across / max(halfWid, 0.1)));
                     if (normDist >= 1.0) continue;
 
-                    float cov = 1.0 - smoothstep(0.70, 1.0, normDist);
-                    float priority = rnd.x + float(layer) * 0.25;
-                    if (priority > bestPriority) {
-                        bestPriority = priority;
-                        bestCov = cov;
-
-                        vec3 cSample = texture(uSourceTex, globalToSourceUv(cUv)).rgb;
-                        vec3 dabBase = mix(underpaint, cSample, 0.52);
-
-                        // Prominent tactile bristle grooves + thick impasto catchlight & edge shadow
-                        float acrossNorm = clamp(across / max(halfWid, 0.1), -1.0, 1.0);
-                        float bristles = sin(acrossNorm * 14.0 + rnd.y * 6.28318) * 0.5 + 0.5;
-                        float edgeCatch = -acrossNorm * 0.55;
-                        float lipShadow = -smoothstep(0.68, 0.98, normDist) * 0.35;
-                        float dabRhythm = (rnd.y - 0.5) * 0.18;
-
-                        float relief = ((bristles - 0.5) * 0.20 + edgeCatch * 0.18 + lipShadow * 0.16 + dabRhythm) * texAmt;
-                        bestCol = clamp(dabBase * (1.0 + relief), 0.0, 1.0);
-                    }
+                    bestPriority = priority;
+                    bestCov = 1.0 - smoothstep(0.70, 1.0, normDist);
+                    bestCUv = cUv;
+                    bestAcrossNorm = clamp(across / max(halfWid, 0.1), -1.0, 1.0);
+                    bestNormDist = normDist;
+                    bestRndY = rnd.y;
                 }
             }
 
             if (bestCov > 0.001) {
+                vec3 cSample = texture(uSourceTex, globalToSourceUv(bestCUv)).rgb;
+                vec3 dabBase = mix(underpaint, cSample, 0.52);
+
+                // Prominent tactile bristle grooves + thick impasto catchlight & edge shadow
+                float bristles = sin(bestAcrossNorm * 14.0 + bestRndY * 6.28318) * 0.5 + 0.5;
+                float edgeCatch = -bestAcrossNorm * 0.55;
+                float lipShadow = -smoothstep(0.68, 0.98, bestNormDist) * 0.35;
+                float dabRhythm = (bestRndY - 0.5) * 0.18;
+
+                float relief = ((bristles - 0.5) * 0.20 + edgeCatch * 0.18 + lipShadow * 0.16 + dabRhythm) * texAmt;
+                vec3 bestCol = clamp(dabBase * (1.0 + relief), 0.0, 1.0);
+
                 float layerAlpha = bestCov * mix(0.32, 0.86, texAmt) * ((layer == 0) ? 0.82 : 0.90);
                 painted = mix(painted, bestCol, layerAlpha);
             }

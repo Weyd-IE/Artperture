@@ -21,7 +21,7 @@ class PaperCut3DPass(context: Context) : RenderPass<PaperCut3DConfig> {
     ): Int {
         if (!config.enabled || config.opacity <= 0.001f) return 0
         val minDim = minOf(fullWidth, fullHeight).toFloat()
-        return ceil(minDim * 0.025f + 12f).toInt().coerceIn(16, 48)
+        return ceil(minDim * 0.045f + 16f).toInt().coerceIn(16, 160)
     }
 
     override fun render(context: PassContext, config: PaperCut3DConfig) {

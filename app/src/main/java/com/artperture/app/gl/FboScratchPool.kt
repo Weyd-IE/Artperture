@@ -33,11 +33,10 @@ class FboScratchPool {
             return existing
         }
 
+        val created = createTargetWithFallback(width, height, internalFormat)
         if (existing != null) {
             deleteTarget(existing)
         }
-
-        val created = createTargetWithFallback(width, height, internalFormat)
         if (slotIndex < targets.size) {
             targets[slotIndex] = created
         } else {

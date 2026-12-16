@@ -79,6 +79,9 @@ object GlTextureUtils {
     }
 
     fun uploadMaskR8Texture(mask: MaskData): Int {
+        require(mask.width > 0 && mask.height > 0 && mask.alpha.size >= mask.width * mask.height) {
+            "Invalid MaskData dimensions (${mask.width}x${mask.height}, alpha=${mask.alpha.size})"
+        }
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val texId = texIds[0]

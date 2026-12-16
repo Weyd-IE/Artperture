@@ -17,6 +17,27 @@ class UpdateCheckerTest {
         assertFalse(UpdateChecker.isNewerVersion("v1.0.0", "1.0.0"))
         assertFalse(UpdateChecker.isNewerVersion("v0.9.5", "1.0.0"))
         assertFalse(UpdateChecker.isNewerVersion("", "1.0.0"))
+        assertFalse(UpdateChecker.isNewerVersion("v1.beta.5", "1.2.0"))
+        assertTrue(UpdateChecker.isNewerVersion("v1.2.1+build42", "1.2.0"))
+    }
+
+    @Test
+    fun parseReleaseIfNewerRejectsNonGitHubDownloadUrls() {
+        val spoofedJson = """
+            {
+              "tag_name": "v2.0.0",
+              "html_url": "https://evil.example.com/fake",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                {
+                  "name": "artperture.apk",
+                  "browser_download_url": "https://evil.example.com/artperture.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        assertNull(UpdateChecker.parseReleaseIfNewer(spoofedJson, "1.0.0"))
     }
 
     @Test

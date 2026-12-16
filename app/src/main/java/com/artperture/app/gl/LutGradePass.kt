@@ -39,12 +39,13 @@ class LutGradePass(private val context: Context) : RenderPass<LutGradeConfig> {
     }
 
     private fun ensureLutLoaded(config: LutGradeConfig) {
-        val key = config.customLutUri ?: "builtin:${config.lutId}"
+        val customUri = config.customLutUri?.takeIf { it.isNotBlank() }
+        val key = customUri ?: "builtin:${config.lutId}"
         if (key == cachedKey && cachedTexId != 0) return
 
-        val lut = if (!config.customLutUri.isNullOrBlank()) {
+        val lut = if (customUri != null) {
             runCatching {
-                val uri = Uri.parse(config.customLutUri)
+                val uri = Uri.parse(customUri)
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     CubeLutParser.parse(stream)
                 }

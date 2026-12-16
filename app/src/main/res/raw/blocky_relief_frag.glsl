@@ -190,21 +190,23 @@ void main() {
         faceLight = mix(0.84, 1.08, hNorm) * (0.88 + 0.16 * ndotl);
 
         // Crevice ambient occlusion along walls where an adjacent block rises higher
-        float hL = blockHeightNorm(hitCell + vec2(-1.0, 0.0), aspectScale, density) * maxH;
-        float hR = blockHeightNorm(hitCell + vec2(1.0, 0.0), aspectScale, density) * maxH;
-        float hU = blockHeightNorm(hitCell + vec2(0.0, -1.0), aspectScale, density) * maxH;
-        float hD = blockHeightNorm(hitCell + vec2(0.0, 1.0), aspectScale, density) * maxH;
+        if (shadowAmt > 0.001) {
+            float hL = blockHeightNorm(hitCell + vec2(-1.0, 0.0), aspectScale, density) * maxH;
+            float hR = blockHeightNorm(hitCell + vec2(1.0, 0.0), aspectScale, density) * maxH;
+            float hU = blockHeightNorm(hitCell + vec2(0.0, -1.0), aspectScale, density) * maxH;
+            float hD = blockHeightNorm(hitCell + vec2(0.0, 1.0), aspectScale, density) * maxH;
 
-        float ao = 0.0;
-        ao = max(ao, clamp((hL - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.x)));
-        ao = max(ao, clamp((hR - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.x)));
-        ao = max(ao, clamp((hU - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.y)));
-        ao = max(ao, clamp((hD - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.y)));
-        faceLight *= (1.0 - ao * shadowAmt * 0.42);
+            float ao = 0.0;
+            ao = max(ao, clamp((hL - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.x)));
+            ao = max(ao, clamp((hR - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.x)));
+            ao = max(ao, clamp((hU - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.y)));
+            ao = max(ao, clamp((hD - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.y)));
+            faceLight *= (1.0 - ao * shadowAmt * 0.42);
+        }
 
-        // Ultra-crisp subtle hairline rim along top cube edge (controlled by edgeAmt, never pillowy)
+        // Ultra-crisp subtle hairline rim along top cube edge (analytic width avoids divergent fwidth)
         float minEdge = min(min(localFp.x, 1.0 - localFp.x), min(localFp.y, 1.0 - localFp.y));
-        float pxG = max(length(fwidth(p)), 0.015);
+        float pxG = max(length(aspectScale * density / max(uResolution, vec2(1.0))), 0.015);
         float rim = (1.0 - smoothstep(pxG * 0.4, pxG * 1.6, minEdge)) * edgeAmt;
         faceLight *= (1.0 - rim * 0.16);
     } else {

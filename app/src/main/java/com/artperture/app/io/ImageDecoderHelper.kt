@@ -28,7 +28,12 @@ object ImageDecoderHelper {
         maxLongEdge: Int = PREVIEW_MAX_LONG_EDGE,
     ): DecodedPreview {
         val (bitmap, origW, origH) = decodeWithFallback(context, uri, maxLongEdge)
-        val name = queryDisplayName(context, uri)
+        val name = try {
+            queryDisplayName(context, uri)
+        } catch (t: Throwable) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            throw t
+        }
         return DecodedPreview(
             bitmap = bitmap,
             displayName = name,
@@ -48,7 +53,7 @@ object ImageDecoderHelper {
         uri: Uri,
         maxLongEdge: Int,
     ): Triple<Bitmap, Int, Int> {
-        val primary = runCatching {
+        val primary = try {
             var origW = 0
             var origH = 0
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -69,7 +74,13 @@ object ImageDecoderHelper {
                 }
             }.ensureArgb8888()
             Triple(bmp, origW, origH)
-        }.getOrNull()
+        } catch (e: SecurityException) {
+            throw e
+        } catch (e: OutOfMemoryError) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
         if (primary != null) return primary
         return decodeWithBitmapFactory(context, uri, maxLongEdge)
@@ -96,6 +107,7 @@ object ImageDecoderHelper {
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
         }
         val decoded = resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
@@ -178,6 +190,7 @@ object ImageDecoderHelper {
     private fun Bitmap.ensureArgb8888(): Bitmap {
         if (config == Bitmap.Config.ARGB_8888) return this
         val converted = copy(Bitmap.Config.ARGB_8888, false)
+            ?: error("Failed to convert decoded bitmap to ARGB_8888")
         recycle()
         return converted
     }

@@ -43,25 +43,17 @@ class PreviewGlRenderer(
     private var surfaceWidth: Int = 1
     private var surfaceHeight: Int = 1
 
-    @Volatile
-    private var pendingBitmap: Bitmap? = null
+    private val stateLock = Any()
+    private var currentBitmap: Bitmap? = null
+    private var pendingBitmapUpdate: Boolean = false
 
-    @Volatile
     private var pendingMaskUpdate: Boolean = false
-
-    @Volatile
     private var pendingMask: MaskData? = null
 
-    @Volatile
     private var pendingOverlayMaskUpdate: Boolean = false
-
-    @Volatile
     private var pendingOverlayMask: MaskData? = null
 
-    @Volatile
     private var pendingLayerMapUpdate: Boolean = false
-
-    @Volatile
     private var pendingLayerMap: MaskData? = null
 
     @Volatile
@@ -89,17 +81,24 @@ class PreviewGlRenderer(
     private var overlayAlpha: Float = 0.45f
 
     fun setBitmap(bitmap: Bitmap?) {
-        pendingBitmap = bitmap
+        synchronized(stateLock) {
+            currentBitmap = bitmap
+            pendingBitmapUpdate = true
+        }
     }
 
     fun setMask(mask: MaskData?) {
-        pendingMask = mask
-        pendingMaskUpdate = true
+        synchronized(stateLock) {
+            pendingMask = mask
+            pendingMaskUpdate = true
+        }
     }
 
     fun setLayerMap(layerMap: MaskData?) {
-        pendingLayerMap = layerMap
-        pendingLayerMapUpdate = true
+        synchronized(stateLock) {
+            pendingLayerMap = layerMap
+            pendingLayerMapUpdate = true
+        }
     }
 
     fun setOverlayState(
@@ -115,9 +114,11 @@ class PreviewGlRenderer(
             overlayColorB = colorRgb[2]
         }
         overlayAlpha = alpha.coerceIn(0f, 0.85f)
-        if (customOverlayMask !== pendingOverlayMask) {
-            pendingOverlayMask = customOverlayMask
-            pendingOverlayMaskUpdate = true
+        synchronized(stateLock) {
+            if (customOverlayMask !== pendingOverlayMask) {
+                pendingOverlayMask = customOverlayMask
+                pendingOverlayMaskUpdate = true
+            }
         }
     }
 
@@ -147,9 +148,13 @@ class PreviewGlRenderer(
         maskTexId = 0
         overlayMaskTexId = 0
         layerMapTexId = 0
-        pendingMaskUpdate = true
-        pendingOverlayMaskUpdate = true
-        pendingLayerMapUpdate = true
+        synchronized(stateLock) {
+            // Re-upload retained bitmap & masks after EGL context loss.
+            pendingBitmapUpdate = currentBitmap != null
+            pendingMaskUpdate = true
+            pendingOverlayMaskUpdate = true
+            pendingLayerMapUpdate = true
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -159,39 +164,69 @@ class PreviewGlRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val nextBitmap = pendingBitmap
-        if (nextBitmap != null && !nextBitmap.isRecycled) {
+        var uploadBitmap = false
+        var nextBitmap: Bitmap? = null
+        var uploadMask = false
+        var nextMask: MaskData? = null
+        var uploadOverlayMask = false
+        var nextOverlayMask: MaskData? = null
+        var uploadLayerMap = false
+        var nextLayerMap: MaskData? = null
+
+        synchronized(stateLock) {
+            if (pendingBitmapUpdate) {
+                uploadBitmap = true
+                nextBitmap = currentBitmap
+                pendingBitmapUpdate = false
+            }
+            if (pendingMaskUpdate) {
+                uploadMask = true
+                nextMask = pendingMask
+                pendingMaskUpdate = false
+            }
+            if (pendingOverlayMaskUpdate) {
+                uploadOverlayMask = true
+                nextOverlayMask = pendingOverlayMask
+                pendingOverlayMaskUpdate = false
+            }
+            if (pendingLayerMapUpdate) {
+                uploadLayerMap = true
+                nextLayerMap = pendingLayerMap
+                pendingLayerMapUpdate = false
+            }
+        }
+
+        if (uploadBitmap) {
             GlTextureUtils.deleteTexture(sourceTexId)
-            sourceTexId = GlTextureUtils.uploadBitmapTexture(nextBitmap)
-            imageWidth = nextBitmap.width
-            imageHeight = nextBitmap.height
-            pendingBitmap = null
-            notifyFittedRect()
+            val bmp = nextBitmap
+            if (bmp != null && !bmp.isRecycled) {
+                sourceTexId = GlTextureUtils.uploadBitmapTexture(bmp)
+                imageWidth = bmp.width
+                imageHeight = bmp.height
+                notifyFittedRect()
+            } else {
+                sourceTexId = 0
+                imageWidth = 0
+                imageHeight = 0
+            }
         }
 
-        if (pendingMaskUpdate) {
+        if (uploadMask) {
             GlTextureUtils.deleteTexture(maskTexId)
-            val nextMask = pendingMask
-            maskTexId = if (nextMask != null) GlTextureUtils.uploadMaskR8Texture(nextMask) else 0
-            pendingMaskUpdate = false
+            val mask = nextMask
+            maskTexId = if (isValidMask(mask)) GlTextureUtils.uploadMaskR8Texture(mask!!) else 0
         }
 
-        if (pendingOverlayMaskUpdate) {
+        if (uploadOverlayMask) {
             GlTextureUtils.deleteTexture(overlayMaskTexId)
-            val nextOverlayMask = pendingOverlayMask
-            overlayMaskTexId = if (nextOverlayMask != null && nextOverlayMask.alpha.isNotEmpty()) {
-                GlTextureUtils.uploadMaskR8Texture(nextOverlayMask)
-            } else 0
-            pendingOverlayMaskUpdate = false
+            val ovMask = nextOverlayMask
+            overlayMaskTexId = if (isValidMask(ovMask)) GlTextureUtils.uploadMaskR8Texture(ovMask!!) else 0
         }
 
-        if (pendingLayerMapUpdate) {
+        if (uploadLayerMap) {
             GlTextureUtils.deleteTexture(layerMapTexId)
-            val nextLayerMap = pendingLayerMap
-            layerMapTexId = if (nextLayerMap != null && nextLayerMap.alpha.isNotEmpty()) {
-                GlTextureUtils.uploadMaskR8Texture(nextLayerMap)
-            } else 0
-            pendingLayerMapUpdate = false
+            val lMap = nextLayerMap
+            layerMapTexId = if (isValidMask(lMap)) GlTextureUtils.uploadMaskR8Texture(lMap!!) else 0
         }
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -281,6 +316,16 @@ class PreviewGlRenderer(
     }
 
     fun release() {
+        synchronized(stateLock) {
+            currentBitmap = null
+            pendingBitmapUpdate = false
+            pendingMask = null
+            pendingMaskUpdate = false
+            pendingOverlayMask = null
+            pendingOverlayMaskUpdate = false
+            pendingLayerMap = null
+            pendingLayerMapUpdate = false
+        }
         clearStageTextures()
         GlTextureUtils.deleteTexture(sourceTexId)
         sourceTexId = 0
@@ -297,6 +342,9 @@ class PreviewGlRenderer(
         pipeline?.release()
         pipeline = null
     }
+
+    private fun isValidMask(mask: MaskData?): Boolean =
+        mask != null && mask.width > 0 && mask.height > 0 && mask.alpha.size >= mask.width * mask.height
 
     private fun syncStageTextures(stages: List<AppliedFilterStage>) {
         val activeIds = stages.map { it.id }.toHashSet()

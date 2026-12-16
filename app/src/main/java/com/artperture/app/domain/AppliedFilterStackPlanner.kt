@@ -1,10 +1,16 @@
 package com.artperture.app.domain
 
 import com.artperture.app.model.AppliedFilterStage
+import com.artperture.app.model.BlockyReliefConfig
 import com.artperture.app.model.ClothWarpConfig
+import com.artperture.app.model.ConstructivismConfig
+import com.artperture.app.model.CubismConfig
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskData
+import com.artperture.app.model.PointillismConfig
+import com.artperture.app.model.ShatteredGlassConfig
+import com.artperture.app.model.StainedGlassConfig
 import com.artperture.app.model.VortexSwirlConfig
 
 /**
@@ -50,7 +56,16 @@ object AppliedFilterStackPlanner {
 
         for (stage in stages) {
             val requiresFullSource = stage.effects.any { eff ->
-                eff.enabled && eff.opacity > 0.001f && (eff is VortexSwirlConfig || eff is ClothWarpConfig)
+                eff.enabled && eff.opacity > 0.001f && (
+                    eff is VortexSwirlConfig ||
+                        eff is ClothWarpConfig ||
+                        eff is BlockyReliefConfig ||
+                        eff is ConstructivismConfig ||
+                        eff is CubismConfig ||
+                        eff is ShatteredGlassConfig ||
+                        eff is StainedGlassConfig ||
+                        eff is PointillismConfig
+                    )
             }
             if (current.isNotEmpty() && requiresFullSource) {
                 chunks.add(current)

@@ -316,33 +316,7 @@ object MaskProcessor {
             .coerceIn(0, 24)
 
         val smoothed = if (radiusPx > 0) {
-            val horiz = FloatArray(total)
-            for (y in 0 until height) {
-                val rowOff = y * width
-                for (x in 0 until width) {
-                    val x0 = (x - radiusPx).coerceAtLeast(0)
-                    val x1 = (x + radiusPx).coerceAtMost(width - 1)
-                    var sum = 0f
-                    for (xx in x0..x1) {
-                        sum += rawMask[rowOff + xx]
-                    }
-                    horiz[rowOff + x] = sum / (x1 - x0 + 1)
-                }
-            }
-            val vert = FloatArray(total)
-            for (y in 0 until height) {
-                val y0 = (y - radiusPx).coerceAtLeast(0)
-                val y1 = (y + radiusPx).coerceAtMost(height - 1)
-                val count = (y1 - y0 + 1).toFloat()
-                for (x in 0 until width) {
-                    var sum = 0f
-                    for (yy in y0..y1) {
-                        sum += horiz[yy * width + x]
-                    }
-                    vert[y * width + x] = sum / count
-                }
-            }
-            vert
+            boxBlurFloat(rawMask, width, height, radiusPx)
         } else {
             rawMask
         }
@@ -440,7 +414,7 @@ object MaskProcessor {
         return out
     }
 
-    private fun boxBlurFloat(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
+    internal fun boxBlurFloat(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
         val total = input.size
         val horiz = FloatArray(total)
         for (y in 0 until height) {

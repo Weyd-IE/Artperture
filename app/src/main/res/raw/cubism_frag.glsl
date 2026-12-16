@@ -96,7 +96,7 @@ vec3 renderHardEdgeCubism(vec2 aspectScale, float minDim, vec3 origColor) {
              - luma(texture(uSourceTex, globalToSourceUv(cellCenterUv - vec2(texel.x, 0.0))).rgb);
     float gY = luma(texture(uSourceTex, globalToSourceUv(cellCenterUv + vec2(0.0, texel.y))).rgb)
              - luma(texture(uSourceTex, globalToSourceUv(cellCenterUv - vec2(0.0, texel.y))).rgb);
-    float gradAngle = atan(gY, gX);
+    float gradAngle = (abs(gX) + abs(gY) > 1e-6) ? atan(gY, gX) : 0.0;
 
     // Discrete Cubist angles: 0, PI/2, +-28 deg, +-58 deg biased by image structure
     int angleChoice = int(floor(bestRnd.x * 6.0));

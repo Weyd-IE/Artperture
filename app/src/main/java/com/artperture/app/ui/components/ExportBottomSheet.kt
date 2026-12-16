@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.JpegQuality
 import com.artperture.app.ui.theme.ArtpertureColors
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,9 +47,12 @@ fun ExportBottomSheet(
         exportProgress is ExportProgress.Rendering ||
         exportProgress is ExportProgress.WritingExif ||
         exportProgress is ExportProgress.SavingToSaf
+    val needsRepick = (exportProgress as? ExportProgress.Error)?.needsFolderRepick == true
+    val sheetState = rememberModalBottomSheetState(confirmValueChange = { !isBusy })
 
     ModalBottomSheet(
         onDismissRequest = { if (!isBusy) onDismiss() },
+        sheetState = sheetState,
         containerColor = ArtpertureColors.SurfaceDark,
     ) {
         Column(
@@ -62,8 +67,12 @@ fun ExportBottomSheet(
                 color = ArtpertureColors.TextPrimary,
             )
             if (originalWidth > 0 && originalHeight > 0) {
+                val longEdge = maxOf(originalWidth, originalHeight).coerceAtLeast(1)
+                val scale = (4096f / longEdge.toFloat()).coerceAtMost(1f)
+                val targetW = (originalWidth * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (originalHeight * scale).roundToInt().coerceAtLeast(1)
                 Text(
-                    text = "Target: up to ${minOf(originalWidth, 4096)}×${minOf(originalHeight, 4096)} JPEG (EXIF kept, GPS stripped)",
+                    text = "Target: ${targetW}×${targetH} JPEG (EXIF kept, GPS stripped)",
                     style = MaterialTheme.typography.bodySmall,
                     color = ArtpertureColors.TextSecondary,
                 )
@@ -163,7 +172,7 @@ fun ExportBottomSheet(
 
             Button(
                 onClick = {
-                    if (safFolderName == null) {
+                    if (safFolderName == null || needsRepick) {
                         onPickFolder()
                     } else {
                         onExportClick()
@@ -173,7 +182,7 @@ fun ExportBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    if (safFolderName == null) "Select SD / Output Folder" else "Render & Export JPEG"
+                    if (safFolderName == null || needsRepick) "Select SD / Output Folder" else "Render & Export JPEG"
                 )
             }
             Spacer(Modifier.height(8.dp))

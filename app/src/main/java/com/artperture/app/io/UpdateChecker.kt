@@ -51,7 +51,8 @@ object UpdateChecker {
     ): AppUpdateInfo? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (!forceCheck && now - prefs.getLong(KEY_LAST_CHECK_MS, 0L) < CHECK_INTERVAL_MS) {
+        val elapsed = now - prefs.getLong(KEY_LAST_CHECK_MS, 0L)
+        if (!forceCheck && elapsed in 0L until CHECK_INTERVAL_MS) {
             return null
         }
 
@@ -79,9 +80,9 @@ object UpdateChecker {
         if (!isNewerVersion(dto.tagName, currentVersion)) return null
 
         val apkUrl = dto.assets
-            .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) && it.downloadUrl.startsWith("https://") }
+            .firstOrNull { it.name.endsWith(".apk", ignoreCase = true) && isAllowedGitHubUrl(it.downloadUrl) }
             ?.downloadUrl
-        val url = apkUrl ?: dto.htmlUrl.takeIf { it.startsWith("https://") } ?: return null
+        val url = apkUrl ?: dto.htmlUrl.takeIf { isAllowedGitHubUrl(it) } ?: return null
 
         return AppUpdateInfo(
             versionTag = dto.tagName.trim(),
@@ -106,10 +107,26 @@ object UpdateChecker {
         return false
     }
 
+    private fun isAllowedGitHubUrl(url: String): Boolean =
+        url.startsWith("https://github.com/") ||
+            url.startsWith("https://objects.githubusercontent.com/") ||
+            url.startsWith("https://release-assets.githubusercontent.com/")
+
     private fun parseVersionParts(raw: String): List<Int> {
-        val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+        val cleaned = raw.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore('+')
+            .substringBefore('-')
         if (cleaned.isEmpty()) return emptyList()
-        return cleaned.split('.').mapNotNull { it.toIntOrNull() }
+        val segments = cleaned.split('.')
+        val parsed = ArrayList<Int>(segments.size)
+        for (seg in segments) {
+            val n = seg.toIntOrNull()
+            if (n == null || n < 0) return emptyList()
+            parsed.add(n)
+        }
+        return parsed
     }
 
     private fun fetchLatestReleaseJson(): String? {

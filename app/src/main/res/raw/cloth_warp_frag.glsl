@@ -135,7 +135,7 @@ void main() {
         } else {
             // RADIAL MODE: Star-pleated radial space-fabric pinch + optional silk spiral twist
             float dist = length(rel);
-            float ang = atan(rel.y, rel.x);
+            float ang = (abs(rel.x) + abs(rel.y) > 1e-6) ? atan(rel.y, rel.x) : 0.0;
             vec2 radialDir = (dist > 1e-4) ? (rel / dist) : vec2(1.0, 0.0);
             vec2 tangDir = vec2(-radialDir.y, radialDir.x);
 
