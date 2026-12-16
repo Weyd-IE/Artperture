@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.artperture.app.BuildConfig
 import com.artperture.app.domain.AppliedFilterStackPlanner
 import com.artperture.app.domain.MaskDrawingEngine
 import com.artperture.app.domain.PaperCutLayerBuilder
@@ -16,6 +17,7 @@ import com.artperture.app.io.ExportRepository
 import com.artperture.app.io.ImageDecoderHelper
 import com.artperture.app.io.SafDestinationUnavailableException
 import com.artperture.app.io.SafStorageManager
+import com.artperture.app.io.UpdateChecker
 import com.artperture.app.io.UserPresetRepository
 import com.artperture.app.ml.ImageMaskGenerator
 import com.artperture.app.model.AppliedFilterStage
@@ -106,7 +108,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             exportRepository.cleanupStaleCacheFiles()
             val saved = userPresetRepository.listPresets()
             _uiState.update { it.copy(userPresets = saved) }
+            val update = UpdateChecker.checkForUpdate(appContext, BuildConfig.VERSION_NAME)
+            if (update != null) {
+                _uiState.update { it.copy(availableUpdate = update) }
+            }
         }
+    }
+
+    fun dismissAvailableUpdate() {
+        val current = _uiState.value.availableUpdate ?: return
+        UpdateChecker.dismissUpdate(appContext, current.versionTag)
+        _uiState.update { it.copy(availableUpdate = null) }
     }
 
     fun selectTab(tab: EditorTab) {

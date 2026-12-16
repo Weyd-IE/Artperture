@@ -244,6 +244,12 @@ class MainActivity : ComponentActivity() {
                     onApplyPolygon = viewModel::applyPolygonSelection,
                     onConfirmReplaceShare = viewModel::confirmReplaceWithSharedPhoto,
                     onDismissReplaceShare = viewModel::dismissIncomingSharePrompt,
+                    onDownloadUpdate = { url ->
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
+                    onDismissUpdate = viewModel::dismissAvailableUpdate,
                     onSnackbarShown = viewModel::clearSnackbar,
                 )
             }

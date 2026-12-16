@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.artperture.app.domain.PresetCatalog
 import com.artperture.app.domain.StyleCategory
+import com.artperture.app.io.AppUpdateInfo
 import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.ArtPreset
 import com.artperture.app.model.ConstructivismColorMode
@@ -80,6 +81,7 @@ data class EditorUiState(
     val exportSheetVisible: Boolean = false,
     val exportQuality: JpegQuality = JpegQuality.HIGH_95,
     val exportProgress: ExportProgress = ExportProgress.Idle,
+    val availableUpdate: AppUpdateInfo? = null,
     val snackbarMessage: String? = null,
 ) {
     val hasActiveFilter: Boolean

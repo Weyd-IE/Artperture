@@ -3,6 +3,7 @@ package com.artperture.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,6 +73,8 @@ fun EditorScreen(
     onApplyPolygon: () -> Unit,
     onConfirmReplaceShare: () -> Unit,
     onDismissReplaceShare: () -> Unit,
+    onDownloadUpdate: (String) -> Unit,
+    onDismissUpdate: () -> Unit,
     onSnackbarShown: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -145,19 +151,55 @@ fun EditorScreen(
             )
         },
     ) { innerPadding ->
-        if (state.previewBitmap == null && !state.isLoadingImage) {
-            EmptyPhotoView(
-                onPickPhoto = onPickPhoto,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            state.availableUpdate?.let { update ->
+                Surface(
+                    color = ArtpertureColors.AccentAmber.copy(alpha = 0.16f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = ArtpertureColors.AccentAmber,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Update ${update.versionTag} available",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ArtpertureColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onDownloadUpdate(update.downloadUrl) }) {
+                            Text("Download", color = ArtpertureColors.AccentAmber)
+                        }
+                        TextButton(onClick = onDismissUpdate) {
+                            Text("Later", color = ArtpertureColors.TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            if (state.previewBitmap == null && !state.isLoadingImage) {
+                EmptyPhotoView(
+                    onPickPhoto = onPickPhoto,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
