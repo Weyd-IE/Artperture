@@ -12,7 +12,7 @@ uniform int uHeightMode;      // 0 = LUMINANCE_RELIEF, 1 = RANDOM_TILES
 uniform float uGridDensity;   // 6.0 .. 38.0
 uniform float uElevation;     // 0.0 .. 1.0
 uniform float uShadowDepth;   // 0.0 .. 1.0
-uniform float uBevelStrength; // 0.0 .. 1.0
+uniform float uBevelStrength; // 0.0 .. 1.0 (subtle crisp voxel corner highlight + crevice AO)
 uniform float uHeightJitter;  // 0.0 .. 1.0
 uniform float uLightAngleRad;
 uniform float uSeed;
@@ -37,19 +37,19 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
-float blockHeight(vec2 cellId, vec2 aspectScale, float density) {
+float blockHeightNorm(vec2 cellId, vec2 aspectScale, float density) {
     vec2 centerUv = clamp((cellId + 0.5) / (aspectScale * density), 0.0, 1.0);
     float lum = luma(texture(uSourceTex, globalToSourceUv(centerUv)).rgb);
     float rnd = hash21(cellId);
     float jitter = clamp(uHeightJitter, 0.0, 1.0);
 
     float h = (uHeightMode == 0)
-        ? mix(lum, rnd, jitter * 0.62)
-        : mix(rnd, lum, (1.0 - jitter) * 0.30);
+        ? mix(lum, rnd, jitter * 0.65)
+        : mix(rnd, lum, (1.0 - jitter) * 0.25);
 
-    // Subtle 5-step terrace pull enhances crisp physical block height separation
-    float stepped = floor(h * 5.0 + 0.5) / 5.0;
-    return mix(h, stepped, 0.45);
+    // Crisp Minecraft-style quantized block elevation tiers
+    float stepped = floor(h * 6.0 + 0.5) / 6.0;
+    return clamp(mix(h, stepped, 0.65), 0.05, 1.0);
 }
 
 void main() {
@@ -67,80 +67,156 @@ void main() {
     float density = clamp(uGridDensity, 6.0, 38.0);
     float elevAmt = clamp(uElevation, 0.0, 1.0);
     float shadowAmt = clamp(uShadowDepth, 0.0, 1.0);
-    float bevelAmt = clamp(uBevelStrength, 0.0, 1.0);
+    float edgeAmt = clamp(uBevelStrength, 0.0, 1.0);
 
     vec2 p = vGlobalUv * aspectScale * density;
-    vec2 cell = floor(p);
-    vec2 fp = fract(p);
+    float maxH = mix(0.18, 1.25, elevAmt);
 
-    float myH = blockHeight(cell, aspectScale, density);
-    float signedH = (myH - 0.5) * 2.0; // -1 (recessed) .. +1 (elevated)
+    // Slightly angled top-down orthographic camera ray so elevated cubes reveal true 3D side walls
+    float tilt = mix(0.14, 0.34, elevAmt);
+    vec3 rayDir = normalize(vec3(-0.22 * tilt / 0.34, -0.26 * tilt / 0.34, -1.0));
+    if (elevAmt <= 0.01) {
+        rayDir = vec3(-0.02, -0.02, -0.9996);
+    }
 
-    vec2 lightDir = vec2(cos(uLightAngleRad), sin(uLightAngleRad));
+    // Anchor ray so mid-height z = 0.5 * maxH projects directly onto pixel p
+    float startZ = maxH + 0.04;
+    vec3 ro = vec3(p, 0.5 * maxH) - rayDir * ((startZ - 0.5 * maxH) / (-rayDir.z));
 
-    // 3D parallax extrusion & subtle per-block elevation scale preserving original photo colors
-    vec2 cellCenterUv = (cell + 0.5) / (aspectScale * density);
-    vec2 relFromCenter = vGlobalUv - cellCenterUv;
-    float zoom = 1.0 - signedH * 0.08 * elevAmt;
-    vec2 parallaxShift = -lightDir * (signedH * 0.011 * elevAmt) / aspectScale;
-    vec2 sampleUv = clamp(cellCenterUv + relFromCenter * zoom + parallaxShift, 0.0, 1.0);
-    vec3 blockColor = texture(uSourceTex, globalToSourceUv(sampleUv)).rgb;
+    vec2 cell = floor(ro.xy);
+    vec2 stepDir = vec2((rayDir.x < 0.0) ? -1.0 : 1.0, (rayDir.y < 0.0) ? -1.0 : 1.0);
+    vec2 invRd = 1.0 / rayDir.xy;
+    vec2 tDelta = abs(invRd);
+    vec2 nextBoundary = cell + max(stepDir, vec2(0.0));
+    vec2 tMax = (nextBoundary - ro.xy) * invRd;
 
-    // 1. Directional cast shadow ray-march across taller neighboring blocks
-    float castShadow = 0.0;
-    float shadowReach = mix(0.18, 0.72, elevAmt);
-    for (int s = 1; s <= 6; ++s) {
-        float t = float(s) / 6.0;
-        vec2 probeP = p + lightDir * (shadowReach * t);
-        vec2 nbCell = floor(probeP);
-        if (abs(nbCell.x - cell.x) < 0.5 && abs(nbCell.y - cell.y) < 0.5) continue;
-        float nbH = blockHeight(nbCell, aspectScale, density);
-        float dh = (nbH - myH) * elevAmt;
-        if (dh > 0.04) {
-            float hitStrength = clamp((dh * 2.6 - t * 0.65), 0.0, 1.0) * (1.0 - t * 0.45);
-            castShadow = max(castShadow, hitStrength);
+    float tCur = 0.0;
+    int lastAxis = -1;
+    vec3 hitPos = vec3(p, 0.0);
+    vec3 hitNormal = vec3(0.0, 0.0, 1.0);
+    vec2 hitCell = floor(p);
+    float hitBlockH = 0.0;
+
+    // 1. Exact 3D orthographic voxel-column DDA ray-cast (zero bevel artifacts, true 3D side walls)
+    for (int i = 0; i < 10; ++i) {
+        float h = blockHeightNorm(cell, aspectScale, density) * maxH;
+        float tExit = min(tMax.x, tMax.y);
+        float zEnter = ro.z + rayDir.z * tCur;
+        float zExit = ro.z + rayDir.z * tExit;
+
+        if (zEnter <= h) {
+            hitPos = ro + rayDir * tCur;
+            hitNormal = (lastAxis == 0)
+                ? vec3(-stepDir.x, 0.0, 0.0)
+                : vec3(0.0, -stepDir.y, 0.0);
+            hitCell = cell;
+            hitBlockH = h;
+            break;
+        }
+        if (zExit <= h) {
+            float tTop = (h - ro.z) / rayDir.z;
+            hitPos = ro + rayDir * tTop;
+            hitNormal = vec3(0.0, 0.0, 1.0);
+            hitCell = cell;
+            hitBlockH = h;
+            break;
+        }
+
+        if (tMax.x < tMax.y) {
+            tCur = tMax.x;
+            tMax.x += tDelta.x;
+            cell.x += stepDir.x;
+            lastAxis = 0;
+        } else {
+            tCur = tMax.y;
+            tMax.y += tDelta.y;
+            cell.y += stepDir.y;
+            lastAxis = 1;
         }
     }
 
-    // 2. Contact ambient occlusion from immediately adjacent taller orthogonal walls
-    float hL = blockHeight(cell + vec2(-1.0, 0.0), aspectScale, density);
-    float hR = blockHeight(cell + vec2(1.0, 0.0), aspectScale, density);
-    float hU = blockHeight(cell + vec2(0.0, -1.0), aspectScale, density);
-    float hD = blockHeight(cell + vec2(0.0, 1.0), aspectScale, density);
+    // Sample original photo color cleanly on the hit block face
+    vec2 localFp = clamp(hitPos.xy - hitCell, 0.0, 1.0);
+    vec2 sampleGridPos = (hitNormal.z > 0.5)
+        ? hitPos.xy
+        : (hitCell + clamp(localFp, vec2(0.08), vec2(0.92)));
+    vec2 sampleUv = clamp(sampleGridPos / (aspectScale * density), 0.0, 1.0);
+    vec3 blockColor = texture(uSourceTex, globalToSourceUv(sampleUv)).rgb;
 
-    float ao = 0.0;
-    ao = max(ao, max(hL - myH, 0.0) * (1.0 - smoothstep(0.0, 0.24, fp.x)));
-    ao = max(ao, max(hR - myH, 0.0) * (1.0 - smoothstep(0.0, 0.24, 1.0 - fp.x)));
-    ao = max(ao, max(hU - myH, 0.0) * (1.0 - smoothstep(0.0, 0.24, fp.y)));
-    ao = max(ao, max(hD - myH, 0.0) * (1.0 - smoothstep(0.0, 0.24, 1.0 - fp.y)));
-    ao = clamp(ao * 2.2 * elevAmt, 0.0, 1.0);
+    // 2. Exact 3D DDA sun-cast shadow ray (crisp straight Minecraft shadows, zero staircase banding)
+    vec2 sunXY = vec2(cos(uLightAngleRad), sin(uLightAngleRad));
+    if (abs(sunXY.x) < 1e-4) sunXY.x = 1e-4;
+    if (abs(sunXY.y) < 1e-4) sunXY.y = 1e-4;
+    vec3 sunDir = normalize(vec3(sunXY, 0.72));
 
-    // 3. Chamfered 3D block bevel highlight & shadow edges
-    float edgeDistX = min(fp.x, 1.0 - fp.x);
-    float edgeDistY = min(fp.y, 1.0 - fp.y);
-    float edgeDist = min(edgeDistX, edgeDistY);
-    float bevelWidth = 0.11;
-    float inBevel = 1.0 - smoothstep(0.01, bevelWidth, edgeDist);
+    float castShadow = 0.0;
+    if (shadowAmt > 0.001 && elevAmt > 0.01) {
+        vec3 sRo = hitPos + hitNormal * 0.012;
+        vec2 sCell = floor(sRo.xy);
+        vec2 sStep = vec2((sunDir.x < 0.0) ? -1.0 : 1.0, (sunDir.y < 0.0) ? -1.0 : 1.0);
+        vec2 sInv = 1.0 / sunDir.xy;
+        vec2 sDelta = abs(sInv);
+        vec2 sNext = sCell + max(sStep, vec2(0.0));
+        vec2 sTMax = (sNext - sRo.xy) * sInv;
 
-    vec2 bevelNormal = (edgeDistX < edgeDistY)
-        ? vec2((fp.x < 0.5) ? -1.0 : 1.0, 0.0)
-        : vec2(0.0, (fp.y < 0.5) ? -1.0 : 1.0);
-    float bevelDot = dot(bevelNormal, lightDir);
-    float bevelLight = bevelDot * inBevel * bevelAmt * (0.45 + 0.55 * elevAmt);
+        for (int s = 0; s < 8; ++s) {
+            float tStep;
+            if (sTMax.x < sTMax.y) {
+                tStep = sTMax.x;
+                sTMax.x += sDelta.x;
+                sCell.x += sStep.x;
+            } else {
+                tStep = sTMax.y;
+                sTMax.y += sDelta.y;
+                sCell.y += sStep.y;
+            }
+            float zRay = sRo.z + sunDir.z * tStep;
+            if (zRay > maxH + 0.02) break;
 
-    // 4. Elevation ambient lighting (elevated blocks pop slightly brighter, recessed blocks sit deeper)
-    float heightAmbient = signedH * 0.11 * elevAmt;
+            float nbH = blockHeightNorm(sCell, aspectScale, density) * maxH;
+            if (nbH > zRay) {
+                castShadow = max(castShadow, smoothstep(0.0, 0.05, nbH - zRay));
+                if (castShadow >= 0.98) break;
+            }
+        }
+    }
 
-    // 5. Crisp anti-aliased inter-block grid groove
-    float pxGrid = max(length(fwidth(p)), 0.012);
-    float seam = 1.0 - smoothstep(pxGrid * 0.4, pxGrid * 1.6, edgeDist);
+    // 3. Directional Minecraft / 3D voxel face lighting (flat crisp top face + shaded vertical side walls)
+    float ndotl = max(dot(hitNormal, sunDir), 0.0);
+    float faceLight;
+    if (hitNormal.z > 0.5) {
+        // Top face: clean, bright, slight elevation lift so higher blocks pop forward
+        float hNorm = hitBlockH / max(maxH, 0.01);
+        faceLight = mix(0.84, 1.08, hNorm) * (0.88 + 0.16 * ndotl);
 
-    float totalShadow = clamp(max(castShadow * 0.72, ao * 0.55) * shadowAmt, 0.0, 0.82);
-    blockColor *= (1.0 - totalShadow + heightAmbient);
-    blockColor += vec3(0.95, 0.96, 1.0) * max(bevelLight, 0.0) * 0.24;
-    blockColor *= (1.0 - max(-bevelLight, 0.0) * 0.30);
-    blockColor = mix(blockColor, blockColor * 0.28, seam * (0.45 + 0.45 * shadowAmt));
+        // Crevice ambient occlusion along walls where an adjacent block rises higher
+        float hL = blockHeightNorm(hitCell + vec2(-1.0, 0.0), aspectScale, density) * maxH;
+        float hR = blockHeightNorm(hitCell + vec2(1.0, 0.0), aspectScale, density) * maxH;
+        float hU = blockHeightNorm(hitCell + vec2(0.0, -1.0), aspectScale, density) * maxH;
+        float hD = blockHeightNorm(hitCell + vec2(0.0, 1.0), aspectScale, density) * maxH;
 
-    blockColor = clamp(blockColor, 0.0, 1.0);
-    fragColor = vec4(mix(origColor, blockColor, effectMask), 1.0);
+        float ao = 0.0;
+        ao = max(ao, clamp((hL - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.x)));
+        ao = max(ao, clamp((hR - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.x)));
+        ao = max(ao, clamp((hU - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, localFp.y)));
+        ao = max(ao, clamp((hD - hitBlockH) * 2.2, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.22, 1.0 - localFp.y)));
+        faceLight *= (1.0 - ao * shadowAmt * 0.42);
+
+        // Ultra-crisp subtle hairline rim along top cube edge (controlled by edgeAmt, never pillowy)
+        float minEdge = min(min(localFp.x, 1.0 - localFp.x), min(localFp.y, 1.0 - localFp.y));
+        float pxG = max(length(fwidth(p)), 0.015);
+        float rim = (1.0 - smoothstep(pxG * 0.4, pxG * 1.6, minEdge)) * edgeAmt;
+        faceLight *= (1.0 - rim * 0.16);
+    } else {
+        // Vertical extruded 3D side wall: distinct shading per face + depth darkening into crevices
+        float sideBase = (abs(hitNormal.x) > 0.5) ? 0.66 : 0.52;
+        float wallDepth = clamp((hitBlockH - hitPos.z) / max(maxH, 0.1), 0.0, 1.0);
+        faceLight = (sideBase + 0.28 * ndotl) * mix(1.0, 0.62, wallDepth * shadowAmt);
+    }
+
+    float shadowMult = 1.0 - castShadow * shadowAmt * 0.68;
+    vec3 finalCol = clamp(blockColor * faceLight * shadowMult, 0.0, 1.0);
+
+    fragColor = vec4(mix(origColor, finalCol, effectMask), 1.0);
 }
+
