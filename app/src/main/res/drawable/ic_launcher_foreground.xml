@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle outer bezel accent -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26.5a27.5,27.5 0 1,0 0,55a27.5,27.5 0 1,0 0,-55z"
+        android:strokeWidth="1.1"
+        android:strokeColor="#2E2F39" />
+
+    <!-- 6-blade geometric camera aperture iris (Constructivist amber/crimson/cream palette) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="0">
+        <path
+            android:fillColor="#E5A93C"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="60">
+        <path
+            android:fillColor="#D9982B"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="120">
+        <path
+            android:fillColor="#E5A93C"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="180">
+        <path
+            android:fillColor="#D9483B"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="240">
+        <path
+            android:fillColor="#F2EBDC"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="300">
+        <path
+            android:fillColor="#D9982B"
+            android:pathData="M61.9,48.75 L78.45,48.75 A25,25 0 0,1 71.95,71.30 L64.06,57.31 Z" />
+    </group>
+</vector>

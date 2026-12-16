@@ -1,0 +1,87 @@
+package com.artperture.app.io
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import com.artperture.app.gl.TiledEglExporter
+import com.artperture.app.model.EffectConfig
+import com.artperture.app.model.ExportProgress
+import com.artperture.app.model.JpegQuality
+import com.artperture.app.model.MaskData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+class ExportRepository(
+    private val context: Context,
+    private val safStorageManager: SafStorageManager,
+) {
+    private val exporter = TiledEglExporter(context)
+
+    fun cleanupStaleCacheFiles() {
+        context.cacheDir.listFiles { file ->
+            file.isFile && file.name.startsWith(TEMP_PREFIX) && file.name.endsWith(".jpg")
+        }?.forEach { it.delete() }
+    }
+
+    suspend fun exportToSaf(
+        sourceUri: Uri,
+        sourceDisplayName: String,
+        effects: List<EffectConfig>,
+        maskData: MaskData? = null,
+        layerMapData: MaskData? = null,
+        quality: JpegQuality,
+        onProgress: (ExportProgress) -> Unit,
+    ): String = withContext(Dispatchers.Default) {
+        if (!safStorageManager.hasWritableDestination()) {
+            throw SafDestinationUnavailableException("Select a writable destination folder before exporting.")
+        }
+
+        onProgress(ExportProgress.Preparing)
+        val fullResSource = ImageDecoderHelper.decodeForExport(context, sourceUri)
+        var renderedBitmap: Bitmap? = null
+        val tempFile = File(context.cacheDir, "${TEMP_PREFIX}${System.nanoTime()}.jpg")
+
+        try {
+            renderedBitmap = exporter.renderFullResolution(fullResSource, effects, maskData, layerMapData) { tile, total ->
+                onProgress(ExportProgress.Rendering(tile, total))
+            }
+
+            FileOutputStream(tempFile).use { fos ->
+                check(renderedBitmap.compress(Bitmap.CompressFormat.JPEG, quality.value, fos)) {
+                    "Bitmap JPEG compression failed"
+                }
+            }
+            renderedBitmap.recycle()
+            renderedBitmap = null
+
+            onProgress(ExportProgress.WritingExif)
+            runCatching { ExifHelper.copyMetadata(context, sourceUri, tempFile) }
+
+            onProgress(ExportProgress.SavingToSaf)
+            val fileName = SafStorageManager.buildOutputFileName(sourceDisplayName)
+            val (docFile, outStream) = safStorageManager.openJpegOutputStream(fileName)
+            try {
+                outStream.use { dest ->
+                    FileInputStream(tempFile).use { src ->
+                        src.copyTo(dest, bufferSize = 64 * 1024)
+                    }
+                }
+            } catch (t: Throwable) {
+                docFile.delete()
+                throw t
+            }
+            fileName
+        } finally {
+            if (!fullResSource.isRecycled) fullResSource.recycle()
+            if (renderedBitmap != null && !renderedBitmap.isRecycled) renderedBitmap.recycle()
+            if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    companion object {
+        private const val TEMP_PREFIX = "artperture_export_"
+    }
+}
