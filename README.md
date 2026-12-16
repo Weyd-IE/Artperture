@@ -1,6 +1,6 @@
 # Artperture
 
-**Artperture** is a lightweight, **100% offline** Android photo studio for creating painterly, geometric, 3D, and spatial art effects directly on your phone — with no cloud uploads, no accounts, and no ads.
+**Artperture** is a lightweight, **100% offline** Android photo studio for creating painterly, geometric, 3D, and spatial art effects directly on your phone with no cloud uploads, no accounts, and no ads.
 
 Open any photo from your device or share straight from your camera/gallery app, isolate the sky, background, foreground, or subject, stack multiple styles, and export at full resolution to your chosen folder or SD card.
 
