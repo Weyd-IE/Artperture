@@ -1,8 +1,29 @@
-# Artperture
+<div align="center">
 
-**Artperture** is a lightweight, **100% offline** Android photo studio for creating painterly, geometric, 3D, and spatial art effects directly on your phone with no cloud uploads, no accounts, and no ads.
+<img src="docs/logo.svg" alt="Artperture Logo" width="128" height="128" />
 
-Open any photo from your device or share straight from your camera/gallery app, isolate the sky, background, foreground, or subject, stack multiple styles, and export at full resolution to your chosen folder or SD card.
+<h1>Artperture</h1>
+
+<p>
+  <a href="https://github.com/Weyd-IE/Artperture/issues">
+    <img src="https://img.shields.io/github/issues/Weyd-IE/Artperture?style=for-the-badge&color=E5A93C&label=OPEN%20ISSUES" alt="Open Issues" />
+  </a>
+  <a href="https://github.com/Weyd-IE/Artperture/commits/main">
+    <img src="https://img.shields.io/github/last-commit/Weyd-IE/Artperture?style=for-the-badge&color=D9483B&label=LAST%20COMMIT" alt="Last Commit" />
+  </a>
+  <a href="https://github.com/Weyd-IE/Artperture/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Weyd-IE/Artperture?style=for-the-badge&color=F57C00&label=LATEST%20VERSION" alt="Latest Version" />
+  </a>
+  <img src="https://img.shields.io/badge/ANDROID-10%2B-4CAF50?style=for-the-badge" alt="Android 10+" />
+</p>
+
+<p><strong>Artperture is a lightweight, 100% offline Android photo studio for painterly, geometric, 3D, and spatial art effects.</strong></p>
+
+<p>
+  <a href="https://github.com/Weyd-IE/Artperture/releases/latest">Download &amp; Release Notes</a>
+</p>
+
+</div>
 
 ---
 
