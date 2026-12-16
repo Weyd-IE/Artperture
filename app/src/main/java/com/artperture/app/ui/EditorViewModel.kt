@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.artperture.app.domain.AppliedFilterStackPlanner
+import com.artperture.app.domain.MaskDrawingEngine
+import com.artperture.app.domain.PaperCutLayerBuilder
 import com.artperture.app.domain.PresetCatalog
 import com.artperture.app.domain.StyleCategory
 import com.artperture.app.domain.SwirlAnchorGenerator
@@ -15,10 +18,18 @@ import com.artperture.app.io.SafDestinationUnavailableException
 import com.artperture.app.io.SafStorageManager
 import com.artperture.app.io.UserPresetRepository
 import com.artperture.app.ml.ImageMaskGenerator
+import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.BlockHeightMode
+import com.artperture.app.model.BlockyReliefConfig
+import com.artperture.app.model.ClothWarpConfig
+import com.artperture.app.model.ClothWarpLayerOrder
+import com.artperture.app.model.ClothWarpMode
+import com.artperture.app.model.ClothWarpPoint
 import com.artperture.app.model.ConstructivismColorMode
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.CubismConfig
+import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
@@ -26,8 +37,11 @@ import com.artperture.app.model.FauvismConfig
 import com.artperture.app.model.JpegQuality
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
+import com.artperture.app.model.MangaColorMode
+import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskMode
+import com.artperture.app.model.MaskOverlayColor
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PaperCutFrame
 import com.artperture.app.model.PaperCutLayer
@@ -55,6 +69,32 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val maskGenerator = ImageMaskGenerator(appContext)
     private var maskJob: Job? = null
     private var layerMapJob: Job? = null
+
+    private sealed class UndoTarget {
+        data object Effect : UndoTarget()
+        data class Paper(val layerId: String) : UndoTarget()
+    }
+
+    private data class MaskUndoSnapshot(
+        val target: UndoTarget,
+        val width: Int,
+        val height: Int,
+        val buffer: FloatArray,
+    )
+
+    private var effectMaskBuffer: FloatArray? = null
+    private var effectMaskW: Int = 0
+    private var effectMaskH: Int = 0
+    private var effectMaskSeedBitmap: Bitmap? = null
+
+    private val paperCutLayerMasks = LinkedHashMap<String, FloatArray>()
+    private var paperMaskW: Int = 0
+    private var paperMaskH: Int = 0
+    private var paperMaskSourceBitmap: Bitmap? = null
+    private var paperMaskLastCount: Int = -1
+    private var paperMaskLastSimp: Float = -1f
+
+    private val undoStack = ArrayDeque<MaskUndoSnapshot>()
 
     private val _uiState = MutableStateFlow(
         EditorUiState(safFolderName = safStorageManager.getFolderDisplayName())
@@ -133,6 +173,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 val oldBitmap = _uiState.value.previewBitmap
                 maskJob?.cancel()
                 layerMapJob?.cancel()
+                effectMaskBuffer = null
+                effectMaskSeedBitmap = null
+                paperCutLayerMasks.clear()
+                paperMaskSourceBitmap = null
+                paperMaskLastCount = -1
+                undoStack.clear()
                 _uiState.update {
                     it.copy(
                         sourceUri = uri,
@@ -143,11 +189,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         isLoadingImage = false,
                         activeStyleId = defaultPreset.styleId,
                         activePresetId = defaultPreset.id,
+                        appliedStages = emptyList(),
                         effects = defaultPreset.effects,
+                        selectedClothPointIndex = 0,
                         maskConfig = MaskConfig(),
                         maskData = null,
+                        overlayMaskData = null,
                         layerMapData = null,
                         isComputingMask = false,
+                        maskTool = MaskTool.NONE,
+                        maskEditTarget = MaskEditTarget.EFFECT_MASK,
+                        selectedPaperLayerId = null,
+                        polygonPoints = emptyList(),
+                        showMaskOverlay = false,
+                        canUndoMask = false,
                         isComparingOriginal = false,
                         hasUnsavedEdits = false,
                     )
@@ -169,11 +224,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun selectStyle(styleId: String) {
         val presets = PresetCatalog.presetsForStyle(styleId)
         val first = presets.firstOrNull() ?: return
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val leavingPaperEdit = styleId != PresetCatalog.STYLE_PAPER_CUT_3D &&
+                state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER
+            state.copy(
                 activeStyleId = styleId,
                 activePresetId = first.id,
                 effects = first.effects,
+                selectedClothPointIndex = 0,
+                maskTool = if (leavingPaperEdit) MaskTool.NONE else state.maskTool,
+                maskEditTarget = if (leavingPaperEdit) MaskEditTarget.EFFECT_MASK else state.maskEditTarget,
+                overlayMaskData = if (leavingPaperEdit) null else state.overlayMaskData,
+                polygonPoints = if (leavingPaperEdit) emptyList() else state.polygonPoints,
                 hasUnsavedEdits = true,
             )
         }
@@ -181,12 +243,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectPreset(preset: ArtPreset) {
+        effectMaskBuffer = null
+        effectMaskSeedBitmap = null
+        paperMaskLastCount = -1
         _uiState.update {
             it.copy(
                 activeStyleId = preset.styleId,
                 activePresetId = preset.id,
                 effects = preset.effects,
+                selectedClothPointIndex = 0,
                 maskConfig = preset.mask,
+                maskTool = MaskTool.NONE,
+                maskEditTarget = MaskEditTarget.EFFECT_MASK,
+                overlayMaskData = null,
+                polygonPoints = emptyList(),
                 hasUnsavedEdits = true,
             )
         }
@@ -200,6 +270,116 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         selectPreset(preset)
     }
 
+    // --- Non-Destructive Multi-Filter Application Stack ---
+
+    fun applyCurrentFilter() {
+        val state = _uiState.value
+        if (!state.hasActiveFilter) return
+        val styleName = PresetCatalog.styles
+            .firstOrNull { it.id == state.activeStyleId }
+            ?.displayName
+            ?: "Filter"
+        val stage = AppliedFilterStage(
+            id = "stage_${System.currentTimeMillis()}",
+            styleId = state.activeStyleId,
+            styleName = styleName,
+            effects = state.effects,
+            maskConfig = state.maskConfig,
+            maskData = state.maskData,
+            layerMapData = state.layerMapData,
+            visible = true,
+        )
+        effectMaskBuffer = null
+        effectMaskSeedBitmap = null
+        undoStack.clear()
+        _uiState.update { cur ->
+            cur.copy(
+                appliedStages = cur.appliedStages + stage,
+                effects = emptyList(),
+                activePresetId = "",
+                selectedClothPointIndex = 0,
+                maskConfig = MaskConfig(overlayColor = cur.maskConfig.overlayColor),
+                maskData = null,
+                overlayMaskData = null,
+                layerMapData = null,
+                maskTool = MaskTool.NONE,
+                maskEditTarget = MaskEditTarget.EFFECT_MASK,
+                polygonPoints = emptyList(),
+                showMaskOverlay = false,
+                canUndoMask = false,
+                activeTab = EditorTab.STYLES,
+                hasUnsavedEdits = true,
+                snackbarMessage = "Applied $styleName — pick another style to stack",
+            )
+        }
+    }
+
+    fun undoLastAppliedFilter() {
+        val state = _uiState.value
+        val last = state.appliedStages.lastOrNull() ?: return
+        effectMaskBuffer = null
+        effectMaskSeedBitmap = null
+        undoStack.clear()
+        _uiState.update { cur ->
+            cur.copy(
+                appliedStages = cur.appliedStages.dropLast(1),
+                activeStyleId = last.styleId,
+                activePresetId = "custom",
+                effects = last.effects,
+                selectedClothPointIndex = 0,
+                maskConfig = last.maskConfig,
+                maskData = last.maskData,
+                layerMapData = last.layerMapData,
+                overlayMaskData = null,
+                maskTool = MaskTool.NONE,
+                polygonPoints = emptyList(),
+                showMaskOverlay = false,
+                canUndoMask = false,
+                hasUnsavedEdits = true,
+                snackbarMessage = "Restored ${last.styleName} to active editor",
+            )
+        }
+    }
+
+    fun toggleAppliedStageVisibility(stageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                appliedStages = state.appliedStages.map { st ->
+                    if (st.id == stageId) st.copy(visible = !st.visible) else st
+                },
+                hasUnsavedEdits = true,
+            )
+        }
+    }
+
+    fun moveAppliedStage(stageId: String, delta: Int) {
+        _uiState.update { state ->
+            state.copy(
+                appliedStages = AppliedFilterStackPlanner.moveStage(state.appliedStages, stageId, delta),
+                hasUnsavedEdits = true,
+            )
+        }
+    }
+
+    fun removeAppliedStage(stageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                appliedStages = state.appliedStages.filterNot { it.id == stageId },
+                hasUnsavedEdits = true,
+            )
+        }
+    }
+
+    fun clearAppliedStages() {
+        _uiState.update { state ->
+            state.copy(
+                appliedStages = emptyList(),
+                hasUnsavedEdits = true,
+                snackbarMessage = "Cleared applied filter stack",
+            )
+        }
+    }
+
     fun resetColorAdjustments() {
         _uiState.update { state ->
             val cleaned = state.effects.mapNotNull { eff ->
@@ -209,6 +389,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     is PaperCut3DConfig -> eff.copy(palette = PaperCutPalette.PHOTO_MATTE, frame = PaperCutFrame.NONE)
                     is ConstructivismConfig -> eff.copy(colorMode = ConstructivismColorMode.PHOTO_STRONGEST)
                     is CubismConfig -> eff.copy(palette = CubismPalette.PHOTO_SYNTHETIC)
+                    is MangaConfig -> eff.copy(colorMode = MangaColorMode.COLOR_MANGA)
                     else -> eff
                 }
             }
@@ -263,24 +444,386 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(showHandles = !it.showHandles) }
     }
 
-    // --- Selective Masking ---
+    // --- Selective Masking & Interactive Mask Editor ---
 
     fun updateMaskConfig(
         mode: MaskMode? = null,
         featherRadius: Float? = null,
         invert: Boolean? = null,
+        overlayColor: MaskOverlayColor? = null,
     ) {
-        val prevMode = _uiState.value.maskConfig.mode
+        val prevState = _uiState.value
+        val prevMode = prevState.maskConfig.mode
         _uiState.update { state ->
             val next = state.maskConfig.copy(
                 mode = mode ?: state.maskConfig.mode,
                 featherRadius = featherRadius ?: state.maskConfig.featherRadius,
                 invert = invert ?: state.maskConfig.invert,
+                overlayColor = overlayColor ?: state.maskConfig.overlayColor,
             )
             state.copy(maskConfig = next, activePresetId = "custom", hasUnsavedEdits = true)
         }
-        val modeChangedToMasked = mode != null && mode != prevMode && mode != MaskMode.FULL_IMAGE
-        recomputeMask(autoPlaceSwirls = modeChangedToMasked)
+        val modeChanged = mode != null && mode != prevMode
+        if (modeChanged) {
+            effectMaskBuffer = null
+            effectMaskSeedBitmap = null
+            val modeChangedToMasked = mode != MaskMode.FULL_IMAGE
+            recomputeMask(autoPlaceSwirls = modeChangedToMasked)
+        } else if (featherRadius != null || invert != null) {
+            recomputeMask(autoPlaceSwirls = false)
+        }
+    }
+
+    fun enterMaskEditMode(
+        tool: MaskTool = MaskTool.BRUSH,
+        target: MaskEditTarget = MaskEditTarget.EFFECT_MASK,
+        paperLayerId: String? = null,
+    ) {
+        val state = _uiState.value
+        val bmp = state.previewBitmap ?: return
+
+        if (target == MaskEditTarget.PAPER_CUT_LAYER && paperLayerId != null) {
+            _uiState.update {
+                it.copy(
+                    maskEditTarget = MaskEditTarget.PAPER_CUT_LAYER,
+                    selectedPaperLayerId = paperLayerId,
+                    maskTool = tool,
+                    polygonPoints = emptyList(),
+                    showMaskOverlay = true,
+                )
+            }
+            viewModelScope.launch {
+                val overlay = withContext(Dispatchers.Default) {
+                    val paperCfg = _uiState.value.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()
+                    if (paperCfg != null) {
+                        ensurePaperCutMasksPopulated(bmp, paperCfg)
+                        val buf = paperCutLayerMasks[paperLayerId]
+                        if (buf != null && paperMaskW > 0 && paperMaskH > 0) {
+                            maskGenerator.generateMaskFromFloatBuffer(buf, paperMaskW, paperMaskH, 0.02f, false)
+                        } else null
+                    } else null
+                }
+                _uiState.update { it.copy(overlayMaskData = overlay) }
+            }
+        } else {
+            val nextMode = if (state.maskConfig.mode == MaskMode.FULL_IMAGE) MaskMode.CUSTOM else state.maskConfig.mode
+            _uiState.update {
+                it.copy(
+                    maskEditTarget = MaskEditTarget.EFFECT_MASK,
+                    maskConfig = it.maskConfig.copy(mode = nextMode),
+                    maskTool = tool,
+                    overlayMaskData = null,
+                    polygonPoints = emptyList(),
+                    showMaskOverlay = true,
+                )
+            }
+            if (nextMode != state.maskConfig.mode || effectMaskBuffer == null) {
+                recomputeMask(autoPlaceSwirls = false)
+            }
+        }
+    }
+
+    fun exitMaskEditMode() {
+        _uiState.update {
+            it.copy(
+                maskTool = MaskTool.NONE,
+                polygonPoints = emptyList(),
+                overlayMaskData = null,
+                showMaskOverlay = false,
+            )
+        }
+    }
+
+    fun selectMaskTool(tool: MaskTool) {
+        _uiState.update {
+            it.copy(
+                maskTool = tool,
+                polygonPoints = emptyList(),
+                showMaskOverlay = tool != MaskTool.NONE || it.showMaskOverlay,
+            )
+        }
+    }
+
+    fun setMaskAddMode(isAdd: Boolean) {
+        _uiState.update { it.copy(maskAddMode = isAdd) }
+    }
+
+    fun updateBrushSize(size: Float) {
+        _uiState.update { it.copy(brushSize = size.coerceIn(0.015f, 0.28f)) }
+    }
+
+    fun updateBrushHardness(hardness: Float) {
+        _uiState.update { it.copy(brushHardness = hardness.coerceIn(0f, 1f)) }
+    }
+
+    fun toggleMaskOverlay() {
+        _uiState.update { it.copy(showMaskOverlay = !it.showMaskOverlay) }
+    }
+
+    fun beginMaskStroke() {
+        val state = _uiState.value
+        val bmp = state.previewBitmap ?: return
+        if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            val layerId = state.selectedPaperLayerId ?: return
+            val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return
+            ensurePaperCutMasksPopulated(bmp, paperCfg)
+            val buf = paperCutLayerMasks.getOrPut(layerId) {
+                FloatArray((paperMaskW * paperMaskH).coerceAtLeast(1))
+            }
+            pushUndoSnapshot(UndoTarget.Paper(layerId), paperMaskW, paperMaskH, buf)
+        } else {
+            val buf = ensureEffectMaskBufferSync(bmp, state.maskConfig.mode)
+            pushUndoSnapshot(UndoTarget.Effect, effectMaskW, effectMaskH, buf)
+        }
+    }
+
+    fun paintMaskSegment(x0: Float, y0: Float, x1: Float, y1: Float) {
+        val state = _uiState.value
+        val bmp = state.previewBitmap ?: return
+        if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            val layerId = state.selectedPaperLayerId ?: return
+            val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return
+            ensurePaperCutMasksPopulated(bmp, paperCfg)
+            val buf = paperCutLayerMasks.getOrPut(layerId) {
+                FloatArray((paperMaskW * paperMaskH).coerceAtLeast(1))
+            }
+            MaskDrawingEngine.paintBrushStroke(
+                buffer = buf,
+                width = paperMaskW,
+                height = paperMaskH,
+                x0 = x0,
+                y0 = y0,
+                x1 = x1,
+                y1 = y1,
+                radiusNorm = state.brushSize,
+                hardness = state.brushHardness,
+                isAdd = state.maskAddMode,
+            )
+            publishPaperMaskEdits(layerId, buf, paperCfg)
+        } else {
+            val buf = ensureEffectMaskBufferSync(bmp, state.maskConfig.mode)
+            MaskDrawingEngine.paintBrushStroke(
+                buffer = buf,
+                width = effectMaskW,
+                height = effectMaskH,
+                x0 = x0,
+                y0 = y0,
+                x1 = x1,
+                y1 = y1,
+                radiusNorm = state.brushSize,
+                hardness = state.brushHardness,
+                isAdd = state.maskAddMode,
+            )
+            val updatedMask = maskGenerator.generateMaskFromFloatBuffer(
+                rawBuffer = buf,
+                width = effectMaskW,
+                height = effectMaskH,
+                featherRadius = state.maskConfig.featherRadius,
+                invert = state.maskConfig.invert,
+            )
+            _uiState.update { it.copy(maskData = updatedMask, hasUnsavedEdits = true) }
+        }
+    }
+
+    fun addPolygonPoint(x: Float, y: Float) {
+        _uiState.update { state ->
+            state.copy(polygonPoints = state.polygonPoints + (x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)))
+        }
+    }
+
+    fun undoPolygonPoint() {
+        _uiState.update { state ->
+            if (state.polygonPoints.isEmpty()) state else state.copy(polygonPoints = state.polygonPoints.dropLast(1))
+        }
+    }
+
+    fun cancelPolygon() {
+        _uiState.update { it.copy(polygonPoints = emptyList()) }
+    }
+
+    fun applyPolygonSelection() {
+        val state = _uiState.value
+        val bmp = state.previewBitmap ?: return
+        val pts = state.polygonPoints
+        if (pts.size < 3) return
+
+        if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            val layerId = state.selectedPaperLayerId ?: return
+            val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return
+            ensurePaperCutMasksPopulated(bmp, paperCfg)
+            val buf = paperCutLayerMasks.getOrPut(layerId) {
+                FloatArray((paperMaskW * paperMaskH).coerceAtLeast(1))
+            }
+            pushUndoSnapshot(UndoTarget.Paper(layerId), paperMaskW, paperMaskH, buf)
+            MaskDrawingEngine.rasterizePolygon(
+                buffer = buf,
+                width = paperMaskW,
+                height = paperMaskH,
+                vertices = pts,
+                featherPx = 1.5f,
+                isAdd = state.maskAddMode,
+            )
+            publishPaperMaskEdits(layerId, buf, paperCfg)
+            _uiState.update { it.copy(polygonPoints = emptyList()) }
+        } else {
+            val buf = ensureEffectMaskBufferSync(bmp, state.maskConfig.mode)
+            pushUndoSnapshot(UndoTarget.Effect, effectMaskW, effectMaskH, buf)
+            MaskDrawingEngine.rasterizePolygon(
+                buffer = buf,
+                width = effectMaskW,
+                height = effectMaskH,
+                vertices = pts,
+                featherPx = 1.5f,
+                isAdd = state.maskAddMode,
+            )
+            val updatedMask = maskGenerator.generateMaskFromFloatBuffer(
+                rawBuffer = buf,
+                width = effectMaskW,
+                height = effectMaskH,
+                featherRadius = state.maskConfig.featherRadius,
+                invert = state.maskConfig.invert,
+            )
+            _uiState.update {
+                it.copy(
+                    maskData = updatedMask,
+                    polygonPoints = emptyList(),
+                    hasUnsavedEdits = true,
+                )
+            }
+        }
+    }
+
+    fun undoMaskEdit() {
+        val snap = undoStack.removeLastOrNull() ?: return
+        val state = _uiState.value
+        when (val t = snap.target) {
+            is UndoTarget.Effect -> {
+                effectMaskBuffer = snap.buffer.copyOf()
+                effectMaskW = snap.width
+                effectMaskH = snap.height
+                effectMaskSeedBitmap = state.previewBitmap
+                val restored = maskGenerator.generateMaskFromFloatBuffer(
+                    rawBuffer = snap.buffer,
+                    width = snap.width,
+                    height = snap.height,
+                    featherRadius = state.maskConfig.featherRadius,
+                    invert = state.maskConfig.invert,
+                )
+                _uiState.update {
+                    it.copy(
+                        maskData = restored,
+                        canUndoMask = undoStack.isNotEmpty(),
+                    )
+                }
+            }
+            is UndoTarget.Paper -> {
+                paperCutLayerMasks[t.layerId] = snap.buffer.copyOf()
+                paperMaskW = snap.width
+                paperMaskH = snap.height
+                val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()
+                val newLayerMap = if (paperCfg != null) {
+                    PaperCutLayerBuilder.composeMultiLayerHeightMap(
+                        layerMasks = paperCutLayerMasks,
+                        layers = paperCfg.layers,
+                        width = paperMaskW,
+                        height = paperMaskH,
+                    )
+                } else state.layerMapData
+                val newOverlay = if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER &&
+                    state.selectedPaperLayerId == t.layerId
+                ) {
+                    maskGenerator.generateMaskFromFloatBuffer(snap.buffer, paperMaskW, paperMaskH, 0.02f, false)
+                } else state.overlayMaskData
+                _uiState.update {
+                    it.copy(
+                        layerMapData = newLayerMap,
+                        overlayMaskData = newOverlay,
+                        canUndoMask = undoStack.isNotEmpty(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetActiveMaskToPreset() {
+        val state = _uiState.value
+        val bmp = state.previewBitmap ?: return
+        if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            val layerId = state.selectedPaperLayerId ?: return
+            val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return
+            val layer = paperCfg.layers.firstOrNull { it.id == layerId } ?: return
+            ensurePaperCutMasksPopulated(bmp, paperCfg)
+            val current = paperCutLayerMasks[layerId]
+            if (current != null) {
+                pushUndoSnapshot(UndoTarget.Paper(layerId), paperMaskW, paperMaskH, current)
+            }
+            val resetBuf = if (layer.autoBandIndex != null) {
+                val (_, _, autoMasks) = maskGenerator.generatePaperCutAutoMasks(
+                    bmp,
+                    paperCfg.layerCount,
+                    paperCfg.edgeSimplification,
+                )
+                autoMasks["auto_${layer.autoBandIndex}"] ?: FloatArray(paperMaskW * paperMaskH)
+            } else {
+                FloatArray(paperMaskW * paperMaskH)
+            }
+            paperCutLayerMasks[layerId] = resetBuf
+            publishPaperMaskEdits(layerId, resetBuf, paperCfg)
+        } else {
+            val current = effectMaskBuffer
+            if (current != null) {
+                pushUndoSnapshot(UndoTarget.Effect, effectMaskW, effectMaskH, current)
+            }
+            val (w, h) = maskGenerator.getMaskDimensions(bmp)
+            val resetRaw = maskGenerator.getRawPresetMask(bmp, state.maskConfig.mode)
+            effectMaskW = w
+            effectMaskH = h
+            effectMaskBuffer = resetRaw
+            effectMaskSeedBitmap = bmp
+            val updated = maskGenerator.generateMaskFromFloatBuffer(
+                rawBuffer = resetRaw,
+                width = w,
+                height = h,
+                featherRadius = state.maskConfig.featherRadius,
+                invert = state.maskConfig.invert,
+            )
+            _uiState.update { it.copy(maskData = updated, polygonPoints = emptyList()) }
+        }
+    }
+
+    private fun pushUndoSnapshot(target: UndoTarget, width: Int, height: Int, buffer: FloatArray) {
+        if (undoStack.size >= 15) undoStack.removeFirst()
+        undoStack.addLast(MaskUndoSnapshot(target, width, height, buffer.copyOf()))
+        _uiState.update { it.copy(canUndoMask = true) }
+    }
+
+    private fun ensureEffectMaskBufferSync(bmp: Bitmap, mode: MaskMode): FloatArray {
+        val existing = effectMaskBuffer
+        if (existing != null && effectMaskSeedBitmap === bmp) return existing
+        val (w, h) = maskGenerator.getMaskDimensions(bmp)
+        val raw = maskGenerator.getRawPresetMask(bmp, mode)
+        effectMaskW = w
+        effectMaskH = h
+        effectMaskBuffer = raw
+        effectMaskSeedBitmap = bmp
+        return raw
+    }
+
+    private fun publishPaperMaskEdits(layerId: String, buf: FloatArray, paperCfg: PaperCut3DConfig) {
+        val layerMap = PaperCutLayerBuilder.composeMultiLayerHeightMap(
+            layerMasks = paperCutLayerMasks,
+            layers = paperCfg.layers,
+            width = paperMaskW,
+            height = paperMaskH,
+        )
+        val overlay = maskGenerator.generateMaskFromFloatBuffer(buf, paperMaskW, paperMaskH, 0.02f, false)
+        _uiState.update {
+            it.copy(
+                layerMapData = layerMap,
+                overlayMaskData = overlay,
+                hasUnsavedEdits = true,
+            )
+        }
     }
 
     fun autoPlaceSwirlsInMask() {
@@ -309,6 +852,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         maskJob?.cancel()
 
         if (bmp == null || config.mode == MaskMode.FULL_IMAGE) {
+            effectMaskBuffer = null
             _uiState.update { it.copy(maskData = null, isComputingMask = false) }
             return
         }
@@ -317,7 +861,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         maskJob = viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
-                    val mask = maskGenerator.generateMask(bmp, config)
+                    val existing = effectMaskBuffer
+                    val buf = if (existing != null && effectMaskSeedBitmap === bmp) {
+                        existing
+                    } else {
+                        val (w, h) = maskGenerator.getMaskDimensions(bmp)
+                        val raw = maskGenerator.getRawPresetMask(bmp, config.mode)
+                        effectMaskW = w
+                        effectMaskH = h
+                        effectMaskBuffer = raw
+                        effectMaskSeedBitmap = bmp
+                        raw
+                    }
+                    val mask = maskGenerator.generateMaskFromFloatBuffer(
+                        rawBuffer = buf,
+                        width = effectMaskW,
+                        height = effectMaskH,
+                        featherRadius = config.featherRadius,
+                        invert = config.invert,
+                    )
                     val provider = if (autoPlaceSwirls) {
                         maskGenerator.anchorWeightProvider(bmp, mask)
                     } else null
@@ -352,7 +914,32 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- 3D Paper Cut Layer Management ---
+    // --- 3D Paper Cut Multi-Layer Management ---
+
+    @Synchronized
+    private fun ensurePaperCutMasksPopulated(bmp: Bitmap, paperCfg: PaperCut3DConfig) {
+        val n = paperCfg.layerCount.coerceIn(3, 7)
+        val simp = paperCfg.edgeSimplification
+        val needsAuto = paperMaskSourceBitmap !== bmp ||
+            paperMaskLastCount != n ||
+            kotlin.math.abs(paperMaskLastSimp - simp) >= 0.01f ||
+            paperCutLayerMasks.isEmpty()
+
+        if (needsAuto) {
+            val (w, h, autoMasks) = maskGenerator.generatePaperCutAutoMasks(bmp, n, simp)
+            val customKeep = paperCutLayerMasks.filterKeys { !it.startsWith("auto_") }
+            paperCutLayerMasks.clear()
+            if (paperMaskSourceBitmap === bmp && paperMaskW == w && paperMaskH == h) {
+                paperCutLayerMasks.putAll(customKeep)
+            }
+            paperCutLayerMasks.putAll(autoMasks)
+            paperMaskW = w
+            paperMaskH = h
+            paperMaskSourceBitmap = bmp
+            paperMaskLastCount = n
+            paperMaskLastSimp = simp
+        }
+    }
 
     private fun recomputePaperCutLayerMap() {
         val state = _uiState.value
@@ -367,7 +954,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
         layerMapJob = viewModelScope.launch {
             val map = withContext(Dispatchers.Default) {
-                runCatching { maskGenerator.generatePaperCutLayerMap(bmp, paperCfg) }.getOrNull()
+                runCatching {
+                    ensurePaperCutMasksPopulated(bmp, paperCfg)
+                    PaperCutLayerBuilder.composeMultiLayerHeightMap(
+                        layerMasks = paperCutLayerMasks,
+                        layers = paperCfg.layers,
+                        width = paperMaskW,
+                        height = paperMaskH,
+                    )
+                }.getOrNull()
             }
             if (map != null) {
                 _uiState.update { it.copy(layerMapData = map) }
@@ -375,7 +970,99 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun togglePaperLayerVisibility(layerId: Int) {
+    fun selectPaperLayer(layerId: String) {
+        _uiState.update { it.copy(selectedPaperLayerId = layerId) }
+    }
+
+    fun addPaperLayer(name: String, seedMode: MaskMode? = null) {
+        val bmp = _uiState.value.previewBitmap ?: return
+        val newId = "custom_${System.currentTimeMillis()}"
+        val cleanName = name.trim().ifEmpty { "Custom Layer" }
+
+        viewModelScope.launch {
+            val (w, h, seeded) = withContext(Dispatchers.Default) {
+                val cfg = _uiState.value.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()
+                if (cfg != null) ensurePaperCutMasksPopulated(bmp, cfg)
+                val (mw, mh) = if (paperMaskW > 0 && paperMaskH > 0) {
+                    paperMaskW to paperMaskH
+                } else {
+                    maskGenerator.getMaskDimensions(bmp)
+                }
+                val raw = if (seedMode != null && seedMode != MaskMode.FULL_IMAGE && seedMode != MaskMode.CUSTOM) {
+                    maskGenerator.getRawPresetMask(bmp, seedMode)
+                } else {
+                    FloatArray(mw * mh)
+                }
+                Triple(mw, mh, raw)
+            }
+
+            paperMaskW = w
+            paperMaskH = h
+            paperCutLayerMasks[newId] = seeded
+
+            updateEffect<PaperCut3DConfig> { cfg ->
+                val maxOrder = cfg.layers.maxOfOrNull { it.orderIndex } ?: -1
+                val newLayer = PaperCutLayer(
+                    id = newId,
+                    name = cleanName,
+                    visible = true,
+                    depthOffset = 0f,
+                    orderIndex = maxOrder + 1,
+                    autoBandIndex = null,
+                )
+                cfg.copy(layers = cfg.layers + newLayer)
+            }
+            _uiState.update { it.copy(selectedPaperLayerId = newId) }
+            recomputePaperCutLayerMap()
+
+            // If created blank, immediately open Mask Edit Brush on the new custom layer
+            if (seedMode == null || seedMode == MaskMode.CUSTOM) {
+                enterMaskEditMode(MaskTool.BRUSH, MaskEditTarget.PAPER_CUT_LAYER, newId)
+            }
+        }
+    }
+
+    fun renamePaperLayer(layerId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        updateEffect<PaperCut3DConfig> { cfg ->
+            val updated = cfg.layers.map { l ->
+                if (l.id == layerId) l.copy(name = trimmed) else l
+            }
+            cfg.copy(layers = updated)
+        }
+    }
+
+    fun deletePaperLayer(layerId: String) {
+        var deleted = false
+        updateEffect<PaperCut3DConfig> { cfg ->
+            if (cfg.layers.size <= 1) return@updateEffect cfg
+            val remaining = cfg.layers.filterNot { it.id == layerId }
+                .sortedBy { it.orderIndex }
+                .mapIndexed { idx, l -> l.copy(orderIndex = idx) }
+            if (remaining.size != cfg.layers.size) {
+                deleted = true
+                paperCutLayerMasks.remove(layerId)
+                cfg.copy(layers = remaining)
+            } else cfg
+        }
+        if (deleted) {
+            _uiState.update { state ->
+                val wasEditingDeleted = state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER &&
+                    state.selectedPaperLayerId == layerId
+                state.copy(
+                    selectedPaperLayerId = if (state.selectedPaperLayerId == layerId) null else state.selectedPaperLayerId,
+                    maskTool = if (wasEditingDeleted) MaskTool.NONE else state.maskTool,
+                    maskEditTarget = if (wasEditingDeleted) MaskEditTarget.EFFECT_MASK else state.maskEditTarget,
+                    overlayMaskData = if (wasEditingDeleted) null else state.overlayMaskData,
+                    polygonPoints = if (wasEditingDeleted) emptyList() else state.polygonPoints,
+                )
+            }
+            recomputePaperCutLayerMap()
+        }
+    }
+
+    fun togglePaperLayerVisibility(layerId: String) {
         updateEffect<PaperCut3DConfig> { cfg ->
             val updated = cfg.layers.map { l ->
                 if (l.id == layerId) l.copy(visible = !l.visible) else l
@@ -385,7 +1072,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         recomputePaperCutLayerMap()
     }
 
-    fun movePaperLayer(layerId: Int, deltaOrder: Int) {
+    fun movePaperLayer(layerId: String, deltaOrder: Int) {
         updateEffect<PaperCut3DConfig> { cfg ->
             val sorted = cfg.layers.sortedBy { it.orderIndex }.toMutableList()
             val pos = sorted.indexOfFirst { it.id == layerId }
@@ -400,7 +1087,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         recomputePaperCutLayerMap()
     }
 
-    fun updatePaperLayerDepth(layerId: Int, depthOffset: Float) {
+    fun updatePaperLayerDepth(layerId: String, depthOffset: Float) {
         updateEffect<PaperCut3DConfig> { cfg ->
             val updated = cfg.layers.map { l ->
                 if (l.id == layerId) l.copy(depthOffset = depthOffset.coerceIn(-0.4f, 0.4f)) else l
@@ -546,7 +1233,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         updateEffect<PaperCut3DConfig> { cfg ->
             val nextCount = layerCount?.coerceIn(3, 7) ?: cfg.layerCount
             val countChanged = nextCount != cfg.layerCount
-            val nextLayers = if (countChanged) PaperCutLayer.defaultLayers(nextCount) else cfg.layers
+            val nextLayers = if (countChanged) {
+                val freshAuto = PaperCutLayer.defaultLayers(nextCount)
+                val customLayers = cfg.layers.filter { it.autoBandIndex == null }
+                    .sortedBy { it.orderIndex }
+                    .mapIndexed { idx, layer -> layer.copy(orderIndex = freshAuto.size + idx) }
+                freshAuto + customLayers
+            } else {
+                cfg.layers
+            }
             if (countChanged || edgeSimplification != null) {
                 needsLayerRebuild = true
             }
@@ -570,20 +1265,179 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateCubismParams(
+        mode: CubismMode? = null,
         palette: CubismPalette? = null,
         facetSize: Float? = null,
         fractureShift: Float? = null,
         angleJitter: Float? = null,
         edgeInk: Float? = null,
+        planeShading: Float? = null,
+        brushTexture: Float? = null,
         opacity: Float? = null,
     ) {
         updateEffect<CubismConfig> { cfg ->
             cfg.copy(
+                mode = mode ?: cfg.mode,
                 palette = palette ?: cfg.palette,
                 facetSize = facetSize ?: cfg.facetSize,
                 fractureShift = fractureShift ?: cfg.fractureShift,
                 angleJitter = angleJitter ?: cfg.angleJitter,
                 edgeInk = edgeInk ?: cfg.edgeInk,
+                planeShading = planeShading ?: cfg.planeShading,
+                brushTexture = brushTexture ?: cfg.brushTexture,
+                opacity = opacity ?: cfg.opacity,
+            )
+        }
+    }
+
+    fun updateClothWarpParams(
+        mode: ClothWarpMode? = null,
+        layerOrder: ClothWarpLayerOrder? = null,
+        pullStrength: Float? = null,
+        clothRadius: Float? = null,
+        foldCount: Float? = null,
+        foldSheen: Float? = null,
+        refraction: Float? = null,
+        radialTwist: Float? = null,
+        opacity: Float? = null,
+    ) {
+        updateEffect<ClothWarpConfig> { cfg ->
+            cfg.copy(
+                mode = mode ?: cfg.mode,
+                layerOrder = layerOrder ?: cfg.layerOrder,
+                pullStrength = pullStrength ?: cfg.pullStrength,
+                clothRadius = clothRadius ?: cfg.clothRadius,
+                foldCount = foldCount ?: cfg.foldCount,
+                foldSheen = foldSheen ?: cfg.foldSheen,
+                refraction = refraction ?: cfg.refraction,
+                radialTwist = radialTwist ?: cfg.radialTwist,
+                opacity = opacity ?: cfg.opacity,
+            )
+        }
+    }
+
+    fun selectClothWarpPoint(index: Int) {
+        val pts = _uiState.value.effects.filterIsInstance<ClothWarpConfig>().firstOrNull()?.points ?: return
+        if (index in pts.indices) {
+            _uiState.update { it.copy(selectedClothPointIndex = index) }
+        }
+    }
+
+    fun addClothWarpPoint(grabX: Float? = null, grabY: Float? = null) {
+        var nextIdx = 0
+        updateEffect<ClothWarpConfig> { cfg ->
+            if (cfg.points.size >= ClothWarpConfig.MAX_POINTS) return@updateEffect cfg
+            val gx = (grabX ?: (0.28f + (cfg.points.size * 0.14f) % 0.48f)).coerceIn(0.06f, 0.94f)
+            val gy = (grabY ?: (0.62f - (cfg.points.size * 0.11f) % 0.36f)).coerceIn(0.06f, 0.94f)
+            val dirX = if (gx < 0.55f) 0.24f else -0.24f
+            val dirY = if (gy > 0.35f) -0.22f else 0.22f
+            val newPt = ClothWarpPoint(
+                grabX = gx,
+                grabY = gy,
+                pullX = (gx + dirX).coerceIn(0.06f, 0.94f),
+                pullY = (gy + dirY).coerceIn(0.06f, 0.94f),
+            )
+            val updated = cfg.points + newPt
+            nextIdx = updated.lastIndex
+            cfg.copy(points = updated)
+        }
+        _uiState.update { it.copy(selectedClothPointIndex = nextIdx) }
+    }
+
+    fun moveClothWarpPoint(index: Int, isGrab: Boolean, x: Float, y: Float) {
+        updateEffect<ClothWarpConfig> { cfg ->
+            if (index !in cfg.points.indices) return@updateEffect cfg
+            val cx = x.coerceIn(0.03f, 0.97f)
+            val cy = y.coerceIn(0.03f, 0.97f)
+            val updated = cfg.points.toMutableList()
+            updated[index] = if (isGrab) {
+                updated[index].copy(grabX = cx, grabY = cy)
+            } else {
+                updated[index].copy(pullX = cx, pullY = cy)
+            }
+            cfg.copy(points = updated)
+        }
+        _uiState.update { it.copy(selectedClothPointIndex = index) }
+    }
+
+    fun updateClothWarpPointScale(
+        index: Int,
+        radiusScale: Float? = null,
+        strengthScale: Float? = null,
+    ) {
+        updateEffect<ClothWarpConfig> { cfg ->
+            if (index !in cfg.points.indices) return@updateEffect cfg
+            val updated = cfg.points.toMutableList()
+            updated[index] = updated[index].copy(
+                radiusScale = radiusScale?.coerceIn(0.35f, 2.0f) ?: updated[index].radiusScale,
+                strengthScale = strengthScale?.coerceIn(0.25f, 2.0f) ?: updated[index].strengthScale,
+            )
+            cfg.copy(points = updated)
+        }
+    }
+
+    fun removeClothWarpPoint(index: Int) {
+        var clampedSel = 0
+        updateEffect<ClothWarpConfig> { cfg ->
+            if (cfg.points.size <= 1 || index !in cfg.points.indices) return@updateEffect cfg
+            val updated = cfg.points.toMutableList().apply { removeAt(index) }
+            clampedSel = (_uiState.value.selectedClothPointIndex).coerceIn(0, updated.lastIndex)
+            cfg.copy(points = updated)
+        }
+        _uiState.update { it.copy(selectedClothPointIndex = clampedSel) }
+    }
+
+    fun updateBlockyReliefParams(
+        heightMode: BlockHeightMode? = null,
+        gridDensity: Float? = null,
+        elevation: Float? = null,
+        shadowDepth: Float? = null,
+        bevelStrength: Float? = null,
+        heightJitter: Float? = null,
+        lightAngleDeg: Float? = null,
+        seed: Int? = null,
+        opacity: Float? = null,
+    ) {
+        updateEffect<BlockyReliefConfig> { cfg ->
+            cfg.copy(
+                heightMode = heightMode ?: cfg.heightMode,
+                gridDensity = gridDensity ?: cfg.gridDensity,
+                elevation = elevation ?: cfg.elevation,
+                shadowDepth = shadowDepth ?: cfg.shadowDepth,
+                bevelStrength = bevelStrength ?: cfg.bevelStrength,
+                heightJitter = heightJitter ?: cfg.heightJitter,
+                lightAngleDeg = lightAngleDeg ?: cfg.lightAngleDeg,
+                seed = seed ?: cfg.seed,
+                opacity = opacity ?: cfg.opacity,
+            )
+        }
+    }
+
+    fun randomizeBlockySeed() {
+        val seed = _uiState.value.effects.filterIsInstance<BlockyReliefConfig>().firstOrNull()?.seed ?: 23
+        val nextSeed = (seed * 1664525 + 1013904223) and 0x7FFF
+        updateBlockyReliefParams(seed = nextSeed)
+    }
+
+    fun updateMangaParams(
+        colorMode: MangaColorMode? = null,
+        inkWeight: Float? = null,
+        screentoneDensity: Float? = null,
+        shadowDepth: Float? = null,
+        speedLines: Float? = null,
+        focusX: Float? = null,
+        focusY: Float? = null,
+        opacity: Float? = null,
+    ) {
+        updateEffect<MangaConfig> { cfg ->
+            cfg.copy(
+                colorMode = colorMode ?: cfg.colorMode,
+                inkWeight = inkWeight ?: cfg.inkWeight,
+                screentoneDensity = screentoneDensity ?: cfg.screentoneDensity,
+                shadowDepth = shadowDepth ?: cfg.shadowDepth,
+                speedLines = speedLines ?: cfg.speedLines,
+                focusX = focusX?.coerceIn(0.05f, 0.95f) ?: cfg.focusX,
+                focusY = focusY?.coerceIn(0.05f, 0.95f) ?: cfg.focusY,
                 opacity = opacity ?: cfg.opacity,
             )
         }
@@ -794,6 +1648,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     effects = state.effects,
                     maskData = state.maskData,
                     layerMapData = state.layerMapData,
+                    appliedStages = state.appliedStages,
                     quality = state.exportQuality,
                 ) { progress ->
                     _uiState.update { it.copy(exportProgress = progress) }

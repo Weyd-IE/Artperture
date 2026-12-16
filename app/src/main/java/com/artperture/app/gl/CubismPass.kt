@@ -3,6 +3,7 @@ package com.artperture.app.gl
 import android.content.Context
 import com.artperture.app.R
 import com.artperture.app.model.CubismConfig
+import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
 import kotlin.math.ceil
 
@@ -25,15 +26,22 @@ class CubismPass(context: Context) : RenderPass<CubismConfig> {
 
     override fun render(context: PassContext, config: CubismConfig) {
         context.bindCommonUniforms(program, if (config.enabled) config.opacity else 0f)
+        val modeIdx = when (config.mode) {
+            CubismMode.HARD_EDGE -> 0
+            CubismMode.FACETED -> 1
+        }
         val paletteIdx = when (config.palette) {
             CubismPalette.PHOTO_SYNTHETIC -> 0
             CubismPalette.ANALYTICAL_OCHRE -> 1
         }
+        program.setInt("uMode", modeIdx)
         program.setInt("uPalette", paletteIdx)
         program.setFloat("uFacetSize", config.facetSize)
         program.setFloat("uFractureShift", config.fractureShift)
         program.setFloat("uAngleJitter", config.angleJitter)
         program.setFloat("uEdgeInk", config.edgeInk)
+        program.setFloat("uPlaneShading", config.planeShading)
+        program.setFloat("uBrushTexture", config.brushTexture)
         context.bindTargetAndDraw()
     }
 

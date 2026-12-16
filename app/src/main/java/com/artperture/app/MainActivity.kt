@@ -15,8 +15,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artperture.app.model.ConstructivismConfig
+import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.ui.EditorViewModel
+import com.artperture.app.ui.MaskEditTarget
 import com.artperture.app.ui.components.EditorScreen
 import com.artperture.app.ui.components.WorkspaceCallbacks
 import com.artperture.app.ui.theme.ArtpertureTheme
@@ -68,6 +70,12 @@ class MainActivity : ComponentActivity() {
                         onSelectCategory = viewModel::selectStyleCategory,
                         onSelectStyle = viewModel::selectStyle,
                         onSelectPreset = viewModel::selectPreset,
+                        onApplyCurrentFilter = viewModel::applyCurrentFilter,
+                        onUndoLastApplied = viewModel::undoLastAppliedFilter,
+                        onToggleAppliedStageVisibility = viewModel::toggleAppliedStageVisibility,
+                        onMoveAppliedStage = viewModel::moveAppliedStage,
+                        onRemoveAppliedStage = viewModel::removeAppliedStage,
+                        onClearAppliedStages = viewModel::clearAppliedStages,
                         onResetStyle = viewModel::resetActiveStyle,
                         onResetColor = viewModel::resetColorAdjustments,
                         onSavePreset = viewModel::saveCurrentAsPreset,
@@ -75,8 +83,38 @@ class MainActivity : ComponentActivity() {
                         onPickCustomLut = { customLutLauncher.launch(arrayOf("*/*")) },
                         onRandomizeSwirlSeed = viewModel::randomizeSwirlSeed,
                         onRandomizeShatterSeed = viewModel::randomizeShatteredSeed,
+                        onRandomizeBlockySeed = viewModel::randomizeBlockySeed,
                         onUpdateSwirl = { radius, twist, count, seed, opacity ->
                             viewModel.updateSwirlParams(radius, twist, count, seed, opacity)
+                        },
+                        onUpdateClothWarp = { mode, order, pullStr, rad, folds, sheen, refr, twist, opacity ->
+                            viewModel.updateClothWarpParams(
+                                mode = mode,
+                                layerOrder = order,
+                                pullStrength = pullStr,
+                                clothRadius = rad,
+                                foldCount = folds,
+                                foldSheen = sheen,
+                                refraction = refr,
+                                radialTwist = twist,
+                                opacity = opacity,
+                            )
+                        },
+                        onSelectClothPoint = viewModel::selectClothWarpPoint,
+                        onAddClothPoint = { viewModel.addClothWarpPoint() },
+                        onRemoveClothPoint = viewModel::removeClothWarpPoint,
+                        onUpdateClothPointScale = viewModel::updateClothWarpPointScale,
+                        onUpdateBlockyRelief = { hMode, dens, elev, shadow, bevel, jitter, angle, opacity ->
+                            viewModel.updateBlockyReliefParams(
+                                heightMode = hMode,
+                                gridDensity = dens,
+                                elevation = elev,
+                                shadowDepth = shadow,
+                                bevelStrength = bevel,
+                                heightJitter = jitter,
+                                lightAngleDeg = angle,
+                                opacity = opacity,
+                            )
                         },
                         onUpdateConstructivism = { mode, scale, angle, beams, grain, opacity ->
                             viewModel.updateConstructivismParams(
@@ -105,11 +143,31 @@ class MainActivity : ComponentActivity() {
                                 opacity = opacity,
                             )
                         },
+                        onSelectPaperLayer = viewModel::selectPaperLayer,
+                        onAddPaperLayer = viewModel::addPaperLayer,
+                        onRenamePaperLayer = viewModel::renamePaperLayer,
+                        onDeletePaperLayer = viewModel::deletePaperLayer,
+                        onEditPaperLayerMask = { layerId ->
+                            viewModel.enterMaskEditMode(
+                                target = MaskEditTarget.PAPER_CUT_LAYER,
+                                paperLayerId = layerId,
+                            )
+                        },
                         onTogglePaperLayerVisibility = viewModel::togglePaperLayerVisibility,
                         onMovePaperLayer = viewModel::movePaperLayer,
                         onUpdatePaperLayerDepth = viewModel::updatePaperLayerDepth,
-                        onUpdateCubism = { pal, size, shift, jitter, ink, opacity ->
-                            viewModel.updateCubismParams(pal, size, shift, jitter, ink, opacity)
+                        onUpdateCubism = { mode, pal, size, shift, jitter, ink, shading, brush, opacity ->
+                            viewModel.updateCubismParams(mode, pal, size, shift, jitter, ink, shading, brush, opacity)
+                        },
+                        onUpdateManga = { colorMode, ink, tone, shadow, speed, opacity ->
+                            viewModel.updateMangaParams(
+                                colorMode = colorMode,
+                                inkWeight = ink,
+                                screentoneDensity = tone,
+                                shadowDepth = shadow,
+                                speedLines = speed,
+                                opacity = opacity,
+                            )
                         },
                         onUpdateFauvism = { brush, simp, contour, canvas, wild, hue, opacity ->
                             viewModel.updateFauvismParams(brush, simp, contour, canvas, wild, hue, opacity)
@@ -137,6 +195,18 @@ class MainActivity : ComponentActivity() {
                         onToggleStackedLut = viewModel::toggleStackedLut,
                         onUpdateMask = viewModel::updateMaskConfig,
                         onAutoPlaceSwirlsInMask = viewModel::autoPlaceSwirlsInMask,
+                        onEnterMaskEdit = { tool -> viewModel.enterMaskEditMode(tool = tool) },
+                        onExitMaskEdit = viewModel::exitMaskEditMode,
+                        onSelectMaskTool = viewModel::selectMaskTool,
+                        onSetMaskAddMode = viewModel::setMaskAddMode,
+                        onUpdateBrushSize = viewModel::updateBrushSize,
+                        onUpdateBrushHardness = viewModel::updateBrushHardness,
+                        onToggleMaskOverlay = viewModel::toggleMaskOverlay,
+                        onUndoPolygonPoint = viewModel::undoPolygonPoint,
+                        onApplyPolygon = viewModel::applyPolygonSelection,
+                        onCancelPolygon = viewModel::cancelPolygon,
+                        onUndoMaskEdit = viewModel::undoMaskEdit,
+                        onResetMaskToPreset = viewModel::resetActiveMaskToPreset,
                     )
                 }
 
@@ -158,12 +228,20 @@ class MainActivity : ComponentActivity() {
                     onRemoveSwirlAnchor = viewModel::removeSwirlAnchor,
                     onMoveFocalPoint = { x, y ->
                         val effects = viewModel.uiState.value.effects
-                        if (effects.any { it is ConstructivismConfig }) {
-                            viewModel.updateConstructivismParams(focalX = x, focalY = y)
-                        } else if (effects.any { it is ShatteredGlassConfig }) {
-                            viewModel.updateShatteredGlassParams(impactX = x, impactY = y)
+                        when {
+                            effects.any { it is ConstructivismConfig } -> viewModel.updateConstructivismParams(focalX = x, focalY = y)
+                            effects.any { it is ShatteredGlassConfig } -> viewModel.updateShatteredGlassParams(impactX = x, impactY = y)
+                            effects.any { it is MangaConfig } -> viewModel.updateMangaParams(focusX = x, focusY = y)
                         }
                     },
+                    onSelectClothPoint = viewModel::selectClothWarpPoint,
+                    onAddClothPoint = { x, y -> viewModel.addClothWarpPoint(x, y) },
+                    onMoveClothPoint = viewModel::moveClothWarpPoint,
+                    onRemoveClothPoint = viewModel::removeClothWarpPoint,
+                    onBeginMaskStroke = viewModel::beginMaskStroke,
+                    onPaintMaskSegment = viewModel::paintMaskSegment,
+                    onAddPolygonPoint = viewModel::addPolygonPoint,
+                    onApplyPolygon = viewModel::applyPolygonSelection,
                     onConfirmReplaceShare = viewModel::confirmReplaceWithSharedPhoto,
                     onDismissReplaceShare = viewModel::dismissIncomingSharePrompt,
                     onSnackbarShown = viewModel::clearSnackbar,

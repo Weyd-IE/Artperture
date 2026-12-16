@@ -31,7 +31,7 @@ class ShaderContractTest {
             .listFiles { f -> f.isFile && f.name.endsWith("_frag.glsl") }
             ?.map { it.name }
             .orEmpty()
-        assertEquals(15, fragFiles.size)
+        assertEquals(19, fragFiles.size)
 
         val requiredTokens = listOf(
             "#version 300 es",
@@ -74,7 +74,11 @@ class ShaderContractTest {
             "kuwahara_filter_frag.glsl" to listOf("uTensorTex", "uBrushRadius", "uEccentricity", "uSharpness", "uFlowSwirl", "uPaintTexture"),
             "papercut_smooth_frag.glsl" to listOf("uSmoothness"),
             "papercut_shadowbox_frag.glsl" to listOf("uSmoothTex", "uLayerMapTex", "uHasLayerMap", "uPalette", "uFrameMode", "uLayerCount", "uShadowDepth", "uLayerSpacing", "uLightAngleRad", "uPaperGrain"),
-            "cubism_frag.glsl" to listOf("uPalette", "uFacetSize", "uFractureShift", "uAngleJitter", "uEdgeInk"),
+            "cubism_frag.glsl" to listOf("uMode", "uPalette", "uFacetSize", "uFractureShift", "uAngleJitter", "uEdgeInk", "uPlaneShading", "uBrushTexture"),
+            "cloth_warp_frag.glsl" to listOf("uMode", "uLayerOrder", "uPointCount", "uClothPoints", "uClothScales", "uPullStrength", "uClothRadius", "uFoldCount", "uFoldSheen", "uRefraction", "uRadialTwist"),
+            "blocky_relief_frag.glsl" to listOf("uHeightMode", "uGridDensity", "uElevation", "uShadowDepth", "uBevelStrength", "uHeightJitter", "uLightAngleRad", "uSeed"),
+            "manga_frag.glsl" to listOf("uColorMode", "uInkWeight", "uScreentoneDensity", "uShadowDepth", "uSpeedLines", "uFocusPoint"),
+            "mask_overlay_frag.glsl" to listOf("uOverlayColor", "uOverlayAlpha"),
             "fauvism_planes_frag.glsl" to listOf("uSimplification", "uBrushScale"),
             "fauvism_frag.glsl" to listOf("uPlanesTex", "uBrushScale", "uContourStrength", "uCanvasTexture", "uColorWildness", "uHueShiftRad"),
             "pointillism_frag.glsl" to listOf("uDotSize", "uDensity", "uColorSeparation", "uCanvasTooth"),

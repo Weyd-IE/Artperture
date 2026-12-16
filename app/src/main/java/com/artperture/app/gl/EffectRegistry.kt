@@ -1,12 +1,15 @@
 package com.artperture.app.gl
 
 import android.content.Context
+import com.artperture.app.model.BlockyReliefConfig
+import com.artperture.app.model.ClothWarpConfig
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.CubismConfig
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
+import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.ShatteredGlassConfig
@@ -25,10 +28,13 @@ class EffectRegistry(private val context: Context) {
         val pass = passes.getOrPut(config::class) {
             when (config) {
                 is VortexSwirlConfig -> VortexSwirlPass(context)
+                is ClothWarpConfig -> ClothWarpPass(context)
+                is BlockyReliefConfig -> BlockyReliefPass(context)
                 is ConstructivismConfig -> ConstructivismPass(context)
                 is KuwaharaConfig -> AnisotropicKuwaharaPass(context)
                 is PaperCut3DConfig -> PaperCut3DPass(context)
                 is CubismConfig -> CubismPass(context)
+                is MangaConfig -> MangaPass(context)
                 is FauvismConfig -> FauvismPass(context)
                 is PointillismConfig -> PointillismPass(context)
                 is ShatteredGlassConfig -> ShatteredGlassPass(context)

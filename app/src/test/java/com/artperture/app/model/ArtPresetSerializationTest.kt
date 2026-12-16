@@ -10,7 +10,7 @@ class ArtPresetSerializationTest {
 
     @Test
     fun roundTripAllCatalogPresetsAndStylesPreserveDefaultColors() {
-        assertEquals(11, PresetCatalog.styles.size)
+        assertEquals(14, PresetCatalog.styles.size)
         for (style in PresetCatalog.styles) {
             assertTrue("Missing presets for style ${style.id}", PresetCatalog.presetsForStyle(style.id).isNotEmpty())
         }
@@ -20,7 +20,7 @@ class ArtPresetSerializationTest {
             assertEquals(preset, decoded)
             assertEquals(ArtPreset.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
 
-            // Every non-LUT style preset must preserve original image colors by default
+            // Every non-LUT, non-monochrome-Manga style preset must preserve original image colors by default
             if (preset.styleId != PresetCatalog.STYLE_LUT_GRADE) {
                 assertFalse(
                     "Preset ${preset.id} unexpectedly modifies original colors by default",
@@ -37,6 +37,9 @@ class ArtPresetSerializationTest {
                 preset.effects.filterIsInstance<ConstructivismConfig>().forEach { c ->
                     assertEquals(ConstructivismColorMode.PHOTO_STRONGEST, c.colorMode)
                 }
+                preset.effects.filterIsInstance<CubismConfig>().forEach { c ->
+                    assertEquals(CubismPalette.PHOTO_SYNTHETIC, c.palette)
+                }
             }
         }
     }
@@ -44,35 +47,55 @@ class ArtPresetSerializationTest {
     @Test
     fun roundTripAllEffectSubtypesAndModes() {
         val allEffects = ArtPreset(
-            id = "all_ten",
+            id = "all_twelve",
             name = "Full Catalog Stack",
             styleId = PresetCatalog.STYLE_POST_IMPRESSIONISM,
             effects = listOf(
                 VortexSwirlConfig(anchors = listOf(SwirlAnchor(0.3f, 0.4f, 0.2f, 2.0f))),
+                ClothWarpConfig(
+                    mode = ClothWarpMode.RADIAL,
+                    layerOrder = ClothWarpLayerOrder.UNDER_UNMASKED,
+                    points = listOf(
+                        ClothWarpPoint(0.35f, 0.60f, 0.70f, 0.30f, radiusScale = 1.2f, strengthScale = 0.9f),
+                        ClothWarpPoint(0.75f, 0.25f, 0.50f, 0.20f, radiusScale = 0.8f, strengthScale = 1.1f),
+                    ),
+                    pullStrength = 0.8f,
+                    radialTwist = 0.45f,
+                ),
+                BlockyReliefConfig(heightMode = BlockHeightMode.RANDOM_TILES, gridDensity = 14f, elevation = 0.75f, seed = 88),
                 ConstructivismConfig(mode = ConstructivismMode.LOW_POLY, colorMode = ConstructivismColorMode.RODCHENKO),
                 KuwaharaConfig(brushRadius = 5.5f, eccentricity = 0.85f, paintTexture = 0.7f),
                 PaperCut3DConfig(
                     palette = PaperCutPalette.MOONLIT_TEAL,
                     frame = PaperCutFrame.CIRCLE,
-                    layers = PaperCutLayer.defaultLayers(5),
+                    layers = PaperCutLayer.defaultLayers(5) + PaperCutLayer(id = "custom_1", name = "Tower", orderIndex = 5),
                 ),
-                CubismConfig(palette = CubismPalette.ANALYTICAL_OCHRE),
+                CubismConfig(mode = CubismMode.HARD_EDGE, palette = CubismPalette.ANALYTICAL_OCHRE, planeShading = 0.7f, brushTexture = 0.5f),
+                MangaConfig(colorMode = MangaColorMode.COLOR_MANGA, speedLines = 0.45f),
                 FauvismConfig(brushScale = 0.65f, colorWildness = 0.85f),
                 PointillismConfig(dotSize = 0.014f),
                 ShatteredGlassConfig(mode = ShatteredGlassMode.FLAT, shardDensity = 14f, seed = 99),
                 StainedGlassConfig(cellSize = 0.05f),
                 LutGradeConfig(lutId = LutGradeConfig.BUILTIN_LUT_STARRY),
             ),
-            mask = MaskConfig(mode = MaskMode.SKY_ONLY, featherRadius = 0.25f, invert = true),
+            mask = MaskConfig(
+                mode = MaskMode.SUBJECT_ONLY,
+                featherRadius = 0.25f,
+                invert = true,
+                overlayColor = MaskOverlayColor.CYAN,
+            ),
         )
 
         val json = ArtPresetCodec.encode(allEffects)
         listOf(
             "vortex_swirl",
+            "cloth_warp",
+            "blocky_relief",
             "constructivism",
             "kuwahara",
             "paper_cut_3d",
             "cubism",
+            "manga",
             "fauvism",
             "pointillism",
             "shattered_glass",
@@ -87,12 +110,12 @@ class ArtPresetSerializationTest {
     }
 
     @Test
-    fun legacyM2PresetsDeserializeSafelyWithNewDefaults() {
+    fun legacyM2PresetsAndOldPaperLayersDeserializeSafely() {
         val legacyJson = """
             {
               "id": "legacy_plus",
               "name": "Legacy M2 Preset",
-              "styleId": "shattered_glass",
+              "styleId": "paper_cut_3d",
               "schemaVersion": 1,
               "effects": [
                 {
@@ -100,15 +123,38 @@ class ArtPresetSerializationTest {
                   "shardDensity": 12.0,
                   "shiftStrength": 0.45,
                   "crackHighlight": 0.65
+                },
+                {
+                  "type": "paper_cut_3d",
+                  "layers": [
+                    { "id": 0, "label": "Far Sky", "visible": true, "orderIndex": 0 }
+                  ]
+                },
+                {
+                  "type": "cloth_warp",
+                  "grabX": 0.3,
+                  "grabY": 0.6,
+                  "pullX": 0.7,
+                  "pullY": 0.3,
+                  "pullStrength": 0.75
                 }
               ]
             }
         """.trimIndent()
 
         val decoded = ArtPresetCodec.decode(legacyJson)
-        val cfg = decoded.effects.single() as ShatteredGlassConfig
+        val cfg = decoded.effects[0] as ShatteredGlassConfig
         assertEquals(ShatteredGlassMode.RADIAL, cfg.mode)
         assertEquals(17, cfg.seed)
         assertTrue(cfg.enabled)
+
+        val pc = decoded.effects[1] as PaperCut3DConfig
+        assertEquals("0", pc.layers.single().id)
+        assertEquals("Far Sky", pc.layers.single().name)
+
+        val cloth = decoded.effects[2] as ClothWarpConfig
+        assertEquals(ClothWarpMode.PULL_SWATH, cloth.mode)
+        assertEquals(ClothWarpLayerOrder.OVER_UNMASKED, cloth.layerOrder)
+        assertEquals(1, cloth.points.size)
     }
 }

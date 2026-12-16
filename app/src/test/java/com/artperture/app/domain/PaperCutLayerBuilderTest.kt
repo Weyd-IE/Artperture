@@ -57,8 +57,8 @@ class PaperCutLayerBuilderTest {
         val h = 8
         val labels = IntArray(w * h) { idx -> if (idx / w < 4) 0 else 1 }
         val layers = listOf(
-            PaperCutLayer(id = 0, label = "Sky", visible = true, orderIndex = 0),
-            PaperCutLayer(id = 1, label = "Subject", visible = false, orderIndex = 1),
+            PaperCutLayer(id = "auto_0", name = "Sky", visible = true, orderIndex = 0, autoBandIndex = 0),
+            PaperCutLayer(id = "auto_1", name = "Subject", visible = false, orderIndex = 1, autoBandIndex = 1),
         )
 
         val hiddenMap = PaperCutLayerBuilder.composeLayerHeightMap(labels, w, h, layers, layerCount = 2)
@@ -67,12 +67,39 @@ class PaperCutLayerBuilderTest {
 
         // Reordering layer 0 in front of layer 1 flips relative heights
         val reordered = listOf(
-            PaperCutLayer(id = 0, label = "Sky", visible = true, orderIndex = 1),
-            PaperCutLayer(id = 1, label = "Subject", visible = true, orderIndex = 0),
+            PaperCutLayer(id = "auto_0", name = "Sky", visible = true, orderIndex = 1, autoBandIndex = 0),
+            PaperCutLayer(id = "auto_1", name = "Subject", visible = true, orderIndex = 0, autoBandIndex = 1),
         )
         val reorderedMap = PaperCutLayerBuilder.composeLayerHeightMap(labels, w, h, reordered, layerCount = 2)
         val h0 = reorderedMap.alpha[0].toInt() and 0xFF
         val h1 = reorderedMap.alpha[7 * w].toInt() and 0xFF
         assertTrue("Expected reordered layer 0 ($h0) > layer 1 ($h1)", h0 > h1)
+    }
+
+    @Test
+    fun composeMultiLayerHeightMapIntegratesCustomNamedMaskLayers() {
+        val w = 8
+        val h = 8
+        val labels = IntArray(w * h) { idx -> if (idx / w < 4) 0 else 1 }
+        val autoMasks = PaperCutLayerBuilder.extractAutoLayerMasks(labels, w, h, layerCount = 2)
+
+        // Add custom painted silhouette layer on center pixel (x=4, y=2 inside sky region)
+        val customMask = FloatArray(w * h)
+        customMask[2 * w + 4] = 1f
+        val allMasks = autoMasks + ("custom_moon" to customMask)
+
+        val layers = listOf(
+            PaperCutLayer(id = "auto_0", name = "Sky", visible = true, orderIndex = 0, autoBandIndex = 0),
+            PaperCutLayer(id = "auto_1", name = "Ground", visible = true, orderIndex = 1, autoBandIndex = 1),
+            PaperCutLayer(id = "custom_moon", name = "Moon", visible = true, orderIndex = 2, autoBandIndex = null),
+        )
+
+        val map = PaperCutLayerBuilder.composeMultiLayerHeightMap(allMasks, layers, w, h)
+        val skyH = map.alpha[2 * w + 0].toInt() and 0xFF
+        val groundH = map.alpha[6 * w + 0].toInt() and 0xFF
+        val moonH = map.alpha[2 * w + 4].toInt() and 0xFF
+
+        assertTrue("Expected ground ($groundH) > sky ($skyH)", groundH > skyH)
+        assertTrue("Expected front custom moon ($moonH) > ground ($groundH)", moonH > groundH)
     }
 }

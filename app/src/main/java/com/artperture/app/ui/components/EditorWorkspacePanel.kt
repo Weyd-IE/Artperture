@@ -2,8 +2,10 @@ package com.artperture.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,20 +18,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Cyclone
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
@@ -39,9 +48,12 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.Window
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -68,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,18 +90,28 @@ import com.artperture.app.domain.StyleCategory
 import com.artperture.app.domain.StyleDescriptor
 import com.artperture.app.domain.SwirlAnchorGenerator
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.BlockHeightMode
+import com.artperture.app.model.BlockyReliefConfig
+import com.artperture.app.model.ClothWarpConfig
+import com.artperture.app.model.ClothWarpLayerOrder
+import com.artperture.app.model.ClothWarpMode
 import com.artperture.app.model.ConstructivismColorMode
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.CubismConfig
+import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
+import com.artperture.app.model.MangaColorMode
+import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskMode
+import com.artperture.app.model.MaskOverlayColor
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PaperCutFrame
+import com.artperture.app.model.PaperCutLayer
 import com.artperture.app.model.PaperCutPalette
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.ShatteredGlassConfig
@@ -97,6 +120,8 @@ import com.artperture.app.model.StainedGlassConfig
 import com.artperture.app.model.VortexSwirlConfig
 import com.artperture.app.ui.EditorTab
 import com.artperture.app.ui.EditorUiState
+import com.artperture.app.ui.MaskEditTarget
+import com.artperture.app.ui.MaskTool
 import com.artperture.app.ui.theme.ArtpertureColors
 import kotlin.math.roundToInt
 
@@ -106,6 +131,12 @@ data class WorkspaceCallbacks(
     val onSelectCategory: (StyleCategory?) -> Unit,
     val onSelectStyle: (String) -> Unit,
     val onSelectPreset: (ArtPreset) -> Unit,
+    val onApplyCurrentFilter: () -> Unit,
+    val onUndoLastApplied: () -> Unit,
+    val onToggleAppliedStageVisibility: (String) -> Unit,
+    val onMoveAppliedStage: (String, Int) -> Unit,
+    val onRemoveAppliedStage: (String) -> Unit,
+    val onClearAppliedStages: () -> Unit,
     val onResetStyle: () -> Unit,
     val onResetColor: () -> Unit,
     val onSavePreset: (String) -> Unit,
@@ -113,7 +144,33 @@ data class WorkspaceCallbacks(
     val onPickCustomLut: () -> Unit,
     val onRandomizeSwirlSeed: () -> Unit,
     val onRandomizeShatterSeed: () -> Unit,
+    val onRandomizeBlockySeed: () -> Unit,
     val onUpdateSwirl: (radiusScale: Float?, twistScale: Float?, swirlCount: Int?, seed: Int?, opacity: Float?) -> Unit,
+    val onUpdateClothWarp: (
+        mode: ClothWarpMode?,
+        layerOrder: ClothWarpLayerOrder?,
+        pullStrength: Float?,
+        clothRadius: Float?,
+        foldCount: Float?,
+        foldSheen: Float?,
+        refraction: Float?,
+        radialTwist: Float?,
+        opacity: Float?,
+    ) -> Unit,
+    val onSelectClothPoint: (Int) -> Unit,
+    val onAddClothPoint: () -> Unit,
+    val onRemoveClothPoint: (Int) -> Unit,
+    val onUpdateClothPointScale: (index: Int, radiusScale: Float?, strengthScale: Float?) -> Unit,
+    val onUpdateBlockyRelief: (
+        heightMode: BlockHeightMode?,
+        gridDensity: Float?,
+        elevation: Float?,
+        shadowDepth: Float?,
+        bevelStrength: Float?,
+        heightJitter: Float?,
+        lightAngleDeg: Float?,
+        opacity: Float?,
+    ) -> Unit,
     val onUpdateConstructivism: (
         colorMode: ConstructivismColorMode?,
         shapeScale: Float?,
@@ -142,10 +199,33 @@ data class WorkspaceCallbacks(
         paperGrain: Float?,
         opacity: Float?,
     ) -> Unit,
-    val onTogglePaperLayerVisibility: (Int) -> Unit,
-    val onMovePaperLayer: (Int, Int) -> Unit,
-    val onUpdatePaperLayerDepth: (Int, Float) -> Unit,
-    val onUpdateCubism: (palette: CubismPalette?, facetSize: Float?, fractureShift: Float?, angleJitter: Float?, edgeInk: Float?, opacity: Float?) -> Unit,
+    val onSelectPaperLayer: (String) -> Unit,
+    val onAddPaperLayer: (name: String, seedMode: MaskMode?) -> Unit,
+    val onRenamePaperLayer: (layerId: String, newName: String) -> Unit,
+    val onDeletePaperLayer: (layerId: String) -> Unit,
+    val onEditPaperLayerMask: (layerId: String) -> Unit,
+    val onTogglePaperLayerVisibility: (String) -> Unit,
+    val onMovePaperLayer: (String, Int) -> Unit,
+    val onUpdatePaperLayerDepth: (String, Float) -> Unit,
+    val onUpdateCubism: (
+        mode: CubismMode?,
+        palette: CubismPalette?,
+        facetSize: Float?,
+        fractureShift: Float?,
+        angleJitter: Float?,
+        edgeInk: Float?,
+        planeShading: Float?,
+        brushTexture: Float?,
+        opacity: Float?,
+    ) -> Unit,
+    val onUpdateManga: (
+        colorMode: MangaColorMode?,
+        inkWeight: Float?,
+        screentoneDensity: Float?,
+        shadowDepth: Float?,
+        speedLines: Float?,
+        opacity: Float?,
+    ) -> Unit,
     val onUpdateFauvism: (
         brushScale: Float?,
         simplification: Float?,
@@ -168,8 +248,20 @@ data class WorkspaceCallbacks(
     val onUpdateStainedGlass: (cellSize: Float?, groutWidth: Float?, glassLuminance: Float?, jitter: Float?, opacity: Float?) -> Unit,
     val onUpdateLutGrade: (lutId: String?, clearCustomUri: Boolean, intensity: Float?, opacity: Float?) -> Unit,
     val onToggleStackedLut: (Boolean) -> Unit,
-    val onUpdateMask: (mode: MaskMode?, featherRadius: Float?, invert: Boolean?) -> Unit,
+    val onUpdateMask: (mode: MaskMode?, featherRadius: Float?, invert: Boolean?, overlayColor: MaskOverlayColor?) -> Unit,
     val onAutoPlaceSwirlsInMask: () -> Unit,
+    val onEnterMaskEdit: (MaskTool) -> Unit,
+    val onExitMaskEdit: () -> Unit,
+    val onSelectMaskTool: (MaskTool) -> Unit,
+    val onSetMaskAddMode: (Boolean) -> Unit,
+    val onUpdateBrushSize: (Float) -> Unit,
+    val onUpdateBrushHardness: (Float) -> Unit,
+    val onToggleMaskOverlay: () -> Unit,
+    val onUndoPolygonPoint: () -> Unit,
+    val onApplyPolygon: () -> Unit,
+    val onCancelPolygon: () -> Unit,
+    val onUndoMaskEdit: () -> Unit,
+    val onResetMaskToPreset: () -> Unit,
 )
 
 @Composable
@@ -189,30 +281,32 @@ fun EditorWorkspacePanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp)
+                    .height(206.dp)
                     .padding(top = 8.dp),
             ) {
                 when (state.activeTab) {
                     EditorTab.STYLES -> StylesTabContent(
                         activeStyleId = state.activeStyleId,
                         activePresetId = state.activePresetId,
+                        hasActiveFilter = state.hasActiveFilter,
                         selectedCategory = state.selectedStyleCategory,
                         userPresets = state.userPresets,
                         onSelectCategory = callbacks.onSelectCategory,
                         onSelectStyle = callbacks.onSelectStyle,
                         onSelectPreset = callbacks.onSelectPreset,
+                        onApplyFilter = callbacks.onApplyCurrentFilter,
                         onSaveClick = { showSaveDialog = true },
                         onDeleteUserPreset = callbacks.onDeleteUserPreset,
                         onResetStyle = callbacks.onResetStyle,
                     )
                     EditorTab.ADJUST -> AdjustTabContent(
                         effects = state.effects,
+                        hasActiveFilter = state.hasActiveFilter,
+                        selectedClothPointIndex = state.selectedClothPointIndex,
                         callbacks = callbacks,
                     )
                     EditorTab.LAYERS -> LayersTabContent(
-                        effects = state.effects,
-                        maskConfig = state.maskConfig,
-                        isComputingMask = state.isComputingMask,
+                        state = state,
                         callbacks = callbacks,
                     )
                     EditorTab.COLOR -> ColorTabContent(
@@ -237,7 +331,7 @@ fun EditorWorkspacePanel(
             listOf(
                 Triple(EditorTab.STYLES, Icons.Default.Style, false),
                 Triple(EditorTab.ADJUST, Icons.Default.Tune, false),
-                Triple(EditorTab.LAYERS, Icons.Default.Layers, state.maskConfig.mode != MaskMode.FULL_IMAGE),
+                Triple(EditorTab.LAYERS, Icons.Default.Layers, state.maskConfig.mode != MaskMode.FULL_IMAGE || state.appliedStages.isNotEmpty()),
                 Triple(EditorTab.COLOR, Icons.Default.Palette, state.isColorModified),
             ).forEach { (tab, icon, hasBadge) ->
                 val selected = state.isPanelExpanded && state.activeTab == tab
@@ -296,11 +390,13 @@ fun EditorWorkspacePanel(
 private fun StylesTabContent(
     activeStyleId: String,
     activePresetId: String,
+    hasActiveFilter: Boolean,
     selectedCategory: StyleCategory?,
     userPresets: List<ArtPreset>,
     onSelectCategory: (StyleCategory?) -> Unit,
     onSelectStyle: (String) -> Unit,
     onSelectPreset: (ArtPreset) -> Unit,
+    onApplyFilter: () -> Unit,
     onSaveClick: () -> Unit,
     onDeleteUserPreset: (String) -> Unit,
     onResetStyle: () -> Unit,
@@ -343,7 +439,7 @@ private fun StylesTabContent(
             items(visibleStyles, key = { it.id }, contentType = { "style_card" }) { style ->
                 StyleCard(
                     style = style,
-                    selected = style.id == activeStyleId,
+                    selected = hasActiveFilter && style.id == activeStyleId,
                     onClick = { onSelectStyle(style.id) },
                 )
             }
@@ -373,6 +469,21 @@ private fun StylesTabContent(
                         }
                     },
                 )
+            }
+            if (hasActiveFilter) {
+                item(key = "apply_btn", contentType = "action") {
+                    FilterChip(
+                        selected = true,
+                        onClick = onApplyFilter,
+                        leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text("Apply") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ArtpertureColors.AccentAmber,
+                            selectedLabelColor = Color.Black,
+                            selectedLeadingIconColor = Color.Black,
+                        ),
+                    )
+                }
             }
             item(key = "save_btn", contentType = "action") {
                 TextButton(onClick = onSaveClick) {
@@ -443,13 +554,16 @@ private fun StyleCard(
 
 private fun iconForStyle(styleId: String): ImageVector = when (styleId) {
     PresetCatalog.STYLE_VORTEX_SWIRL -> Icons.Default.Cyclone
+    PresetCatalog.STYLE_CLOTH_WARP -> Icons.Default.Waves
     PresetCatalog.STYLE_POST_IMPRESSIONISM -> Icons.Default.Brush
     PresetCatalog.STYLE_PAPER_CUT_3D -> Icons.Default.Layers
+    PresetCatalog.STYLE_BLOCKY_RELIEF -> Icons.Default.ViewModule
     PresetCatalog.STYLE_FAUVISM -> Icons.Default.ColorLens
     PresetCatalog.STYLE_SHATTERED_GLASS -> Icons.Default.BrokenImage
     PresetCatalog.STYLE_CONSTRUCTIVISM -> Icons.Default.AutoAwesome
     PresetCatalog.STYLE_LOW_POLY -> Icons.Default.GridView
     PresetCatalog.STYLE_CUBISM -> Icons.Default.GridView
+    PresetCatalog.STYLE_MANGA -> Icons.Default.AutoStories
     PresetCatalog.STYLE_POINTILLISM -> Icons.Default.Grain
     PresetCatalog.STYLE_STAINED_GLASS -> Icons.Default.Window
     else -> Icons.Default.Palette
@@ -458,6 +572,8 @@ private fun iconForStyle(styleId: String): ImageVector = when (styleId) {
 @Composable
 private fun AdjustTabContent(
     effects: List<EffectConfig>,
+    hasActiveFilter: Boolean,
+    selectedClothPointIndex: Int,
     callbacks: WorkspaceCallbacks,
 ) {
     var showAdvanced by remember { mutableStateOf(false) }
@@ -468,6 +584,34 @@ private fun AdjustTabContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
+        if (!hasActiveFilter) {
+            Text(
+                text = "Filter applied. Pick another style from the Styles tab to stack on top.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ArtpertureColors.TextSecondary,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            return
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            FilterChip(
+                selected = true,
+                onClick = callbacks.onApplyCurrentFilter,
+                leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Apply & Stack Next") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = ArtpertureColors.AccentAmber,
+                    selectedLabelColor = Color.Black,
+                    selectedLeadingIconColor = Color.Black,
+                ),
+            )
+        }
         effects.filterIsInstance<VortexSwirlConfig>().firstOrNull()?.let { cfg ->
             LabeledSlider("Radius", "${(cfg.radiusScale * 100).roundToInt()}%", cfg.radiusScale, 0.35f..2.0f) {
                 callbacks.onUpdateSwirl(it, null, null, null, null)
@@ -636,22 +780,216 @@ private fun AdjustTabContent(
             }
         }
 
-        effects.filterIsInstance<CubismConfig>().firstOrNull()?.let { cfg ->
-            LabeledSlider("Facet Size", "${(cfg.facetSize * 1000).roundToInt()}", cfg.facetSize, 0.03f..0.15f) {
-                callbacks.onUpdateCubism(null, it, null, null, null, null)
+        effects.filterIsInstance<ClothWarpConfig>().firstOrNull()?.let { cfg ->
+            // Mode row: Pull Swath vs Radial
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.mode == ClothWarpMode.PULL_SWATH,
+                    onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.PULL_SWATH, null, null, null, null, null, null, null, null) },
+                    label = { Text("Pull Swath") },
+                )
+                FilterChip(
+                    selected = cfg.mode == ClothWarpMode.RADIAL,
+                    onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.RADIAL, null, null, null, null, null, null, null, null) },
+                    label = { Text("Radial") },
+                )
             }
-            LabeledSlider("Fracture Shift", "${(cfg.fractureShift * 100).roundToInt()}%", cfg.fractureShift, 0f..1f) {
-                callbacks.onUpdateCubism(null, null, it, null, null, null)
+            // Mask layer order row: Over Subject vs Under Subject
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.layerOrder == ClothWarpLayerOrder.OVER_UNMASKED,
+                    onClick = { callbacks.onUpdateClothWarp(null, ClothWarpLayerOrder.OVER_UNMASKED, null, null, null, null, null, null, null) },
+                    label = { Text("Over Subject") },
+                )
+                FilterChip(
+                    selected = cfg.layerOrder == ClothWarpLayerOrder.UNDER_UNMASKED,
+                    onClick = { callbacks.onUpdateClothWarp(null, ClothWarpLayerOrder.UNDER_UNMASKED, null, null, null, null, null, null, null) },
+                    label = { Text("Under Subject") },
+                )
             }
-            LabeledSlider("Edge Ink", "${(cfg.edgeInk * 100).roundToInt()}%", cfg.edgeInk, 0f..1f) {
-                callbacks.onUpdateCubism(null, null, null, null, it, null)
+            // Multi-point chips + Add / Remove controls
+            val safeIdx = selectedClothPointIndex.coerceIn(0, (cfg.points.size - 1).coerceAtLeast(0))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(cfg.points.indices.toList(), key = { "cloth_pt_$it" }, contentType = { "cloth_pt" }) { idx ->
+                    FilterChip(
+                        selected = idx == safeIdx,
+                        onClick = { callbacks.onSelectClothPoint(idx) },
+                        label = { Text("Pt ${idx + 1}") },
+                    )
+                }
+                if (cfg.points.size < ClothWarpConfig.MAX_POINTS) {
+                    item(key = "add_cloth_pt", contentType = "cloth_action") {
+                        TextButton(onClick = callbacks.onAddClothPoint) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Add (${cfg.points.size}/${ClothWarpConfig.MAX_POINTS})")
+                        }
+                    }
+                }
+                if (cfg.points.size > 1) {
+                    item(key = "del_cloth_pt", contentType = "cloth_action") {
+                        IconButton(
+                            onClick = { callbacks.onRemoveClothPoint(safeIdx) },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove selected point", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            if (cfg.points.size > 1) {
+                val selPt = cfg.points[safeIdx]
+                LabeledSlider("Pt ${safeIdx + 1} Size", "${(selPt.radiusScale * 100).roundToInt()}%", selPt.radiusScale, 0.35f..2.0f) {
+                    callbacks.onUpdateClothPointScale(safeIdx, it, null)
+                }
+                LabeledSlider("Pt ${safeIdx + 1} Strength", "${(selPt.strengthScale * 100).roundToInt()}%", selPt.strengthScale, 0.25f..2.0f) {
+                    callbacks.onUpdateClothPointScale(safeIdx, null, it)
+                }
+            }
+
+            LabeledSlider("Pull Strength", "${(cfg.pullStrength * 100).roundToInt()}%", cfg.pullStrength, 0f..1.2f) {
+                callbacks.onUpdateClothWarp(null, null, it, null, null, null, null, null, null)
+            }
+            LabeledSlider(
+                if (cfg.mode == ClothWarpMode.RADIAL) "Pinch Radius" else "Swath Size",
+                "${(cfg.clothRadius * 100).roundToInt()}%",
+                cfg.clothRadius,
+                0.15f..0.75f,
+            ) {
+                callbacks.onUpdateClothWarp(null, null, null, it, null, null, null, null, null)
+            }
+            LabeledSlider("Fold Count", "${cfg.foldCount.roundToInt()}", cfg.foldCount, 3f..12f, steps = 8) {
+                callbacks.onUpdateClothWarp(null, null, null, null, it, null, null, null, null)
+            }
+            if (cfg.mode == ClothWarpMode.RADIAL) {
+                LabeledSlider("Radial Twist", "${(cfg.radialTwist * 100).roundToInt()}%", cfg.radialTwist, 0f..1f) {
+                    callbacks.onUpdateClothWarp(null, null, null, null, null, null, null, it, null)
+                }
+            }
+            LabeledSlider("Silk Sheen", "${(cfg.foldSheen * 100).roundToInt()}%", cfg.foldSheen, 0f..1f) {
+                callbacks.onUpdateClothWarp(null, null, null, null, null, it, null, null, null)
             }
             AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
             if (showAdvanced) {
-                LabeledSlider("Angle Jitter", "${(cfg.angleJitter * 100).roundToInt()}%", cfg.angleJitter, 0f..1f) {
-                    callbacks.onUpdateCubism(null, null, null, it, null, null)
+                LabeledSlider("Edge Refraction", "${(cfg.refraction * 100).roundToInt()}%", cfg.refraction, 0f..1f) {
+                    callbacks.onUpdateClothWarp(null, null, null, null, null, null, it, null, null)
                 }
-                OpacitySlider(cfg.opacity) { callbacks.onUpdateCubism(null, null, null, null, null, it) }
+                Text(
+                    text = "Tap canvas to add points, drag handles to warp, double-tap a handle to remove",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ArtpertureColors.TextSecondary,
+                )
+                OpacitySlider(cfg.opacity) { callbacks.onUpdateClothWarp(null, null, null, null, null, null, null, null, it) }
+            }
+        }
+
+        effects.filterIsInstance<BlockyReliefConfig>().firstOrNull()?.let { cfg ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.heightMode == BlockHeightMode.LUMINANCE_RELIEF,
+                    onClick = { callbacks.onUpdateBlockyRelief(BlockHeightMode.LUMINANCE_RELIEF, null, null, null, null, null, null, null) },
+                    label = { Text("Luminance Relief") },
+                )
+                FilterChip(
+                    selected = cfg.heightMode == BlockHeightMode.RANDOM_TILES,
+                    onClick = { callbacks.onUpdateBlockyRelief(BlockHeightMode.RANDOM_TILES, null, null, null, null, null, null, null) },
+                    label = { Text("Random Blocks") },
+                )
+            }
+            LabeledSlider("Grid Density", "${cfg.gridDensity.roundToInt()}", cfg.gridDensity, 6f..38f) {
+                callbacks.onUpdateBlockyRelief(null, it, null, null, null, null, null, null)
+            }
+            LabeledSlider("Block Elevation", "${(cfg.elevation * 100).roundToInt()}%", cfg.elevation, 0f..1f) {
+                callbacks.onUpdateBlockyRelief(null, null, it, null, null, null, null, null)
+            }
+            LabeledSlider("Shadow Depth", "${(cfg.shadowDepth * 100).roundToInt()}%", cfg.shadowDepth, 0f..1f) {
+                callbacks.onUpdateBlockyRelief(null, null, null, it, null, null, null, null)
+            }
+            AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
+            if (showAdvanced) {
+                LabeledSlider("Bevel Edge", "${(cfg.bevelStrength * 100).roundToInt()}%", cfg.bevelStrength, 0f..1f) {
+                    callbacks.onUpdateBlockyRelief(null, null, null, null, it, null, null, null)
+                }
+                LabeledSlider("Height Variation", "${(cfg.heightJitter * 100).roundToInt()}%", cfg.heightJitter, 0f..1f) {
+                    callbacks.onUpdateBlockyRelief(null, null, null, null, null, it, null, null)
+                }
+                LabeledSlider("Light Angle", "${cfg.lightAngleDeg.roundToInt()}°", cfg.lightAngleDeg, 0f..360f) {
+                    callbacks.onUpdateBlockyRelief(null, null, null, null, null, null, it, null)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Pattern Seed: ${cfg.seed}", style = MaterialTheme.typography.bodySmall, color = ArtpertureColors.TextSecondary)
+                    IconButton(onClick = callbacks.onRandomizeBlockySeed) {
+                        Icon(Icons.Default.Casino, contentDescription = "Randomize block heights", tint = ArtpertureColors.AccentAmber)
+                    }
+                }
+                OpacitySlider(cfg.opacity) { callbacks.onUpdateBlockyRelief(null, null, null, null, null, null, null, it) }
+            }
+        }
+
+        effects.filterIsInstance<CubismConfig>().firstOrNull()?.let { cfg ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.mode == CubismMode.HARD_EDGE,
+                    onClick = { callbacks.onUpdateCubism(CubismMode.HARD_EDGE, null, null, null, null, null, null, null, null) },
+                    label = { Text("Hard-Edge") },
+                )
+                FilterChip(
+                    selected = cfg.mode == CubismMode.FACETED,
+                    onClick = { callbacks.onUpdateCubism(CubismMode.FACETED, null, null, null, null, null, null, null, null) },
+                    label = { Text("Faceted") },
+                )
+            }
+            LabeledSlider("Facet Size", "${(cfg.facetSize * 1000).roundToInt()}", cfg.facetSize, 0.03f..0.15f) {
+                callbacks.onUpdateCubism(null, null, it, null, null, null, null, null, null)
+            }
+            if (cfg.mode == CubismMode.HARD_EDGE) {
+                LabeledSlider("Plane Shading", "${(cfg.planeShading * 100).roundToInt()}%", cfg.planeShading, 0f..1f) {
+                    callbacks.onUpdateCubism(null, null, null, null, null, null, it, null, null)
+                }
+            }
+            LabeledSlider("Fracture Shift", "${(cfg.fractureShift * 100).roundToInt()}%", cfg.fractureShift, 0f..1f) {
+                callbacks.onUpdateCubism(null, null, null, it, null, null, null, null, null)
+            }
+            LabeledSlider("Edge Ink", "${(cfg.edgeInk * 100).roundToInt()}%", cfg.edgeInk, 0f..1f) {
+                callbacks.onUpdateCubism(null, null, null, null, null, it, null, null, null)
+            }
+            AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
+            if (showAdvanced) {
+                if (cfg.mode == CubismMode.HARD_EDGE) {
+                    LabeledSlider("Canvas Brush", "${(cfg.brushTexture * 100).roundToInt()}%", cfg.brushTexture, 0f..1f) {
+                        callbacks.onUpdateCubism(null, null, null, null, null, null, null, it, null)
+                    }
+                }
+                LabeledSlider("Angle Jitter", "${(cfg.angleJitter * 100).roundToInt()}%", cfg.angleJitter, 0f..1f) {
+                    callbacks.onUpdateCubism(null, null, null, null, it, null, null, null, null)
+                }
+                OpacitySlider(cfg.opacity) { callbacks.onUpdateCubism(null, null, null, null, null, null, null, null, it) }
+            }
+        }
+
+        effects.filterIsInstance<MangaConfig>().firstOrNull()?.let { cfg ->
+            LabeledSlider("Ink Weight", "${(cfg.inkWeight * 100).roundToInt()}%", cfg.inkWeight, 0f..1f) {
+                callbacks.onUpdateManga(null, it, null, null, null, null)
+            }
+            LabeledSlider("Screentone", "${(cfg.screentoneDensity * 100).roundToInt()}%", cfg.screentoneDensity, 0f..1f) {
+                callbacks.onUpdateManga(null, null, it, null, null, null)
+            }
+            LabeledSlider("Shadow Ink", "${(cfg.shadowDepth * 100).roundToInt()}%", cfg.shadowDepth, 0f..1f) {
+                callbacks.onUpdateManga(null, null, null, it, null, null)
+            }
+            AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
+            if (showAdvanced) {
+                LabeledSlider("Action Speedlines", "${(cfg.speedLines * 100).roundToInt()}%", cfg.speedLines, 0f..1f) {
+                    callbacks.onUpdateManga(null, null, null, null, it, null)
+                }
+                OpacitySlider(cfg.opacity) { callbacks.onUpdateManga(null, null, null, null, null, it) }
             }
         }
 
@@ -706,14 +1044,31 @@ private fun AdjustTabContent(
 
 @Composable
 private fun LayersTabContent(
-    effects: List<EffectConfig>,
-    maskConfig: MaskConfig,
-    isComputingMask: Boolean,
+    state: EditorUiState,
     callbacks: WorkspaceCallbacks,
 ) {
+    val effects = state.effects
+    val maskConfig = state.maskConfig
     val paperCfg = effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()
     val hasVortex = effects.any { it is VortexSwirlConfig }
-    var selectedLayerId by remember(paperCfg?.layerCount) { mutableIntStateOf(0) }
+
+    var showAddLayerDialog by remember { mutableStateOf(false) }
+    var renamingLayer by remember { mutableStateOf<PaperCutLayer?>(null) }
+
+    if (state.maskTool != MaskTool.NONE) {
+        val targetLabel = if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            val lName = paperCfg?.layers?.firstOrNull { it.id == state.selectedPaperLayerId }?.name ?: "Layer"
+            "Editing Layer: $lName"
+        } else {
+            "Editing Mask Selection"
+        }
+        MaskEditToolbarContent(
+            targetLabel = targetLabel,
+            state = state,
+            callbacks = callbacks,
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -721,13 +1076,114 @@ private fun LayersTabContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
+        if (state.appliedStages.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Applied Filters (${state.appliedStages.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ArtpertureColors.AccentAmber,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = callbacks.onUndoLastApplied) {
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Undo Apply")
+                    }
+                    TextButton(onClick = callbacks.onClearAppliedStages) {
+                        Text("Clear", color = ArtpertureColors.TextSecondary)
+                    }
+                }
+            }
+
+            state.appliedStages.forEachIndexed { idx, stage ->
+                val maskBadge = when (stage.maskConfig.mode) {
+                    MaskMode.FULL_IMAGE -> "Full"
+                    MaskMode.SKY_ONLY -> "Sky"
+                    MaskMode.BACKGROUND_ONLY -> "Bg"
+                    MaskMode.FOREGROUND_ONLY -> "Fg"
+                    MaskMode.SUBJECT_ONLY -> "Subj"
+                    MaskMode.CUSTOM -> "Custom"
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = ArtpertureColors.SurfaceElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { callbacks.onToggleAppliedStageVisibility(stage.id) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (stage.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = "Toggle filter visibility",
+                                tint = if (stage.visible) ArtpertureColors.AccentAmber else ArtpertureColors.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            text = "${idx + 1}. ${stage.styleName} ($maskBadge)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (stage.visible) ArtpertureColors.TextPrimary else ArtpertureColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { callbacks.onMoveAppliedStage(stage.id, -1) },
+                            enabled = idx > 0,
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Move earlier", modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { callbacks.onMoveAppliedStage(stage.id, +1) },
+                            enabled = idx < state.appliedStages.lastIndex,
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Move later", modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { callbacks.onRemoveAppliedStage(stage.id) },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove applied filter", modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+        }
+
         if (paperCfg != null) {
-            Text(
-                text = "3D Paper Cut Layer Stack (Top = Front)",
-                style = MaterialTheme.typography.labelLarge,
-                color = ArtpertureColors.TextPrimary,
-            )
-            LabeledSlider("Layer Count", "${paperCfg.layerCount}", paperCfg.layerCount.toFloat(), 3f..7f, steps = 3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "3D Paper Cut Layers (Top = Front)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ArtpertureColors.TextPrimary,
+                )
+                TextButton(onClick = { showAddLayerDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Layer")
+                }
+            }
+            LabeledSlider("Auto Layer Bands", "${paperCfg.layerCount}", paperCfg.layerCount.toFloat(), 3f..7f, steps = 3) {
                 callbacks.onUpdatePaperCut3D(null, null, it.roundToInt(), null, null, null, null, null, null, null)
             }
             LabeledSlider("Layer Spacing", "${(paperCfg.layerSpacing * 100).roundToInt()}%", paperCfg.layerSpacing, 0f..1f) {
@@ -735,10 +1191,11 @@ private fun LayersTabContent(
             }
 
             val orderedLayers = paperCfg.layers.sortedByDescending { it.orderIndex }
+            val activeSelectedId = state.selectedPaperLayerId ?: orderedLayers.firstOrNull()?.id
             orderedLayers.forEach { layer ->
-                val isSelected = layer.id == selectedLayerId
+                val isSelected = layer.id == activeSelectedId
                 Surface(
-                    onClick = { selectedLayerId = layer.id },
+                    onClick = { callbacks.onSelectPaperLayer(layer.id) },
                     shape = RoundedCornerShape(8.dp),
                     color = if (isSelected) ArtpertureColors.SurfaceElevated else Color.Transparent,
                     modifier = Modifier
@@ -748,45 +1205,67 @@ private fun LayersTabContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
                             onClick = { callbacks.onTogglePaperLayerVisibility(layer.id) },
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
                                 imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                 contentDescription = "Toggle layer visibility",
                                 tint = if (layer.visible) ArtpertureColors.AccentAmber else ArtpertureColors.TextSecondary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         Text(
-                            text = layer.label,
+                            text = layer.name,
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (layer.visible) ArtpertureColors.TextPrimary else ArtpertureColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
-                            onClick = { callbacks.onMovePaperLayer(layer.id, +1) },
+                            onClick = { callbacks.onEditPaperLayerMask(layer.id) },
                             modifier = Modifier.size(28.dp),
                         ) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Bring forward", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Brush, contentDescription = "Paint/trace layer mask", tint = ArtpertureColors.AccentAmber, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(
+                            onClick = { renamingLayer = layer },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Rename layer", modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { callbacks.onMovePaperLayer(layer.id, +1) },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Bring forward", modifier = Modifier.size(15.dp))
                         }
                         IconButton(
                             onClick = { callbacks.onMovePaperLayer(layer.id, -1) },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(26.dp),
                         ) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = "Send backward", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Send backward", modifier = Modifier.size(15.dp))
+                        }
+                        if (paperCfg.layers.size > 1 && layer.autoBandIndex == null) {
+                            IconButton(
+                                onClick = { callbacks.onDeletePaperLayer(layer.id) },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete custom layer", tint = ArtpertureColors.TextSecondary, modifier = Modifier.size(15.dp))
+                            }
                         }
                     }
                 }
             }
 
-            orderedLayers.firstOrNull { it.id == selectedLayerId }?.let { sel ->
+            orderedLayers.firstOrNull { it.id == activeSelectedId }?.let { sel ->
                 LabeledSlider(
-                    label = "${sel.label} Depth Offset",
+                    label = "${sel.name} Depth Offset",
                     valueText = "${(sel.depthOffset * 100).roundToInt()}%",
                     value = sel.depthOffset,
                     valueRange = -0.35f..0.35f,
@@ -799,30 +1278,56 @@ private fun LayersTabContent(
         }
 
         // Selective Masking section
-        Text(
-            text = "Selective Subject / Sky Mask",
-            style = MaterialTheme.typography.labelLarge,
-            color = ArtpertureColors.TextPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(
-                MaskMode.FULL_IMAGE to "Full Image",
-                MaskMode.SKY_ONLY to "Sky Only",
-                MaskMode.BACKGROUND_ONLY to "Background",
-            ).forEach { (mode, label) ->
+            Text(
+                text = "Selective Masking",
+                style = MaterialTheme.typography.labelLarge,
+                color = ArtpertureColors.TextPrimary,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (maskConfig.mode != MaskMode.FULL_IMAGE) {
+                    IconButton(onClick = callbacks.onToggleMaskOverlay, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = if (state.showMaskOverlay) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = "Toggle mask highlight",
+                            tint = Color(maskConfig.overlayColor.argb),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                TextButton(onClick = { callbacks.onEnterMaskEdit(MaskTool.BRUSH) }) {
+                    Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Edit Selection")
+                }
+            }
+        }
+
+        val presetModes = listOf(
+            MaskMode.FULL_IMAGE to "Full Image",
+            MaskMode.SKY_ONLY to "Sky",
+            MaskMode.BACKGROUND_ONLY to "Background",
+            MaskMode.FOREGROUND_ONLY to "Foreground",
+            MaskMode.SUBJECT_ONLY to "Subject",
+            MaskMode.CUSTOM to "Custom",
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(presetModes, key = { it.first.name }, contentType = { "mask_mode" }) { (mode, label) ->
                 FilterChip(
                     selected = maskConfig.mode == mode,
-                    onClick = { callbacks.onUpdateMask(mode, null, null) },
+                    onClick = { callbacks.onUpdateMask(mode, null, null, null) },
                     label = { Text(label) },
                 )
             }
         }
 
-        if (isComputingMask) {
+        if (state.isComputingMask) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -831,6 +1336,10 @@ private fun LayersTabContent(
         }
 
         if (maskConfig.mode != MaskMode.FULL_IMAGE) {
+            OverlayColorSwatchRow(
+                selectedColor = maskConfig.overlayColor,
+                onSelect = { callbacks.onUpdateMask(null, null, null, it) },
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -839,11 +1348,11 @@ private fun LayersTabContent(
                 Text("Invert Mask", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextPrimary)
                 Switch(
                     checked = maskConfig.invert,
-                    onCheckedChange = { callbacks.onUpdateMask(null, null, it) },
+                    onCheckedChange = { callbacks.onUpdateMask(null, null, it, null) },
                 )
             }
             LabeledSlider("Edge Feather", "${(maskConfig.featherRadius * 100).roundToInt()}%", maskConfig.featherRadius, 0f..1f) {
-                callbacks.onUpdateMask(null, it, null)
+                callbacks.onUpdateMask(null, it, null, null)
             }
             if (hasVortex) {
                 OutlinedButton(
@@ -857,6 +1366,272 @@ private fun LayersTabContent(
             }
         }
     }
+
+    if (showAddLayerDialog) {
+        AddPaperLayerDialog(
+            onConfirm = { name, seedMode ->
+                showAddLayerDialog = false
+                callbacks.onAddPaperLayer(name, seedMode)
+            },
+            onDismiss = { showAddLayerDialog = false },
+        )
+    }
+
+    renamingLayer?.let { target ->
+        RenameLayerDialog(
+            initialName = target.name,
+            onConfirm = { newName ->
+                renamingLayer = null
+                callbacks.onRenamePaperLayer(target.id, newName)
+            },
+            onDismiss = { renamingLayer = null },
+        )
+    }
+}
+
+@Composable
+private fun MaskEditToolbarContent(
+    targetLabel: String,
+    state: EditorUiState,
+    callbacks: WorkspaceCallbacks,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = targetLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = ArtpertureColors.AccentAmber,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = callbacks.onToggleMaskOverlay,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(
+                    imageVector = if (state.showMaskOverlay) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    contentDescription = "Toggle overlay",
+                    tint = Color(state.maskConfig.overlayColor.argb),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = callbacks.onUndoMaskEdit,
+                enabled = state.canUndoMask,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo mask stroke", modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = callbacks.onResetMaskToPreset,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(Icons.Default.RestartAlt, contentDescription = "Reset mask", modifier = Modifier.size(18.dp))
+            }
+            TextButton(onClick = callbacks.onExitMaskEdit) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(2.dp))
+                Text("Done")
+            }
+        }
+
+        // Tool + Add/Subtract polarity chips
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = state.maskTool == MaskTool.BRUSH,
+                onClick = { callbacks.onSelectMaskTool(MaskTool.BRUSH) },
+                leadingIcon = { Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Brush") },
+            )
+            FilterChip(
+                selected = state.maskTool == MaskTool.POLYGON,
+                onClick = { callbacks.onSelectMaskTool(MaskTool.POLYGON) },
+                leadingIcon = { Icon(Icons.Default.Timeline, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                label = { Text("Point") },
+            )
+            Spacer(Modifier.weight(1f))
+            FilterChip(
+                selected = state.maskAddMode,
+                onClick = { callbacks.onSetMaskAddMode(true) },
+                label = { Text("Add +") },
+            )
+            FilterChip(
+                selected = !state.maskAddMode,
+                onClick = { callbacks.onSetMaskAddMode(false) },
+                label = { Text("Sub -") },
+            )
+        }
+
+        if (state.maskTool == MaskTool.BRUSH) {
+            LabeledSlider("Brush Size", "${(state.brushSize * 100).roundToInt()}%", state.brushSize, 0.015f..0.28f) {
+                callbacks.onUpdateBrushSize(it)
+            }
+            LabeledSlider("Hardness", "${(state.brushHardness * 100).roundToInt()}%", state.brushHardness, 0f..1f) {
+                callbacks.onUpdateBrushHardness(it)
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Points: ${state.polygonPoints.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ArtpertureColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = callbacks.onUndoPolygonPoint,
+                    enabled = state.polygonPoints.isNotEmpty(),
+                ) {
+                    Text("Undo Pt")
+                }
+                OutlinedButton(
+                    onClick = callbacks.onApplyPolygon,
+                    enabled = state.polygonPoints.size >= 3,
+                ) {
+                    Text("Apply Shape")
+                }
+                TextButton(
+                    onClick = callbacks.onCancelPolygon,
+                    enabled = state.polygonPoints.isNotEmpty(),
+                ) {
+                    Text("Clear")
+                }
+            }
+        }
+
+        OverlayColorSwatchRow(
+            selectedColor = state.maskConfig.overlayColor,
+            onSelect = { callbacks.onUpdateMask(null, null, null, it) },
+        )
+    }
+}
+
+@Composable
+private fun OverlayColorSwatchRow(
+    selectedColor: MaskOverlayColor,
+    onSelect: (MaskOverlayColor) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Overlay Tint", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MaskOverlayColor.entries.forEach { swatch ->
+                val isSelected = swatch == selectedColor
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(swatch.argb))
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) Color.White else ArtpertureColors.BorderSubtle,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelect(swatch) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddPaperLayerDialog(
+    onConfirm: (name: String, seedMode: MaskMode?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf("Custom Layer") }
+    var seedMode by remember { mutableStateOf<MaskMode?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add 3D Paper Layer") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Layer Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Seed Shape From", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
+                val options = listOf<Pair<MaskMode?, String>>(
+                    null to "Blank (Paint)",
+                    MaskMode.SKY_ONLY to "Sky",
+                    MaskMode.SUBJECT_ONLY to "Subject",
+                    MaskMode.FOREGROUND_ONLY to "Foreground",
+                    MaskMode.BACKGROUND_ONLY to "Background",
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(options, key = { it.first?.name ?: "BLANK" }, contentType = { "seed_mode" }) { (mode, label) ->
+                        FilterChip(
+                            selected = seedMode == mode,
+                            onClick = { seedMode = mode },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name, seedMode) }) { Text("Add") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun RenameLayerDialog(
+    initialName: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename Layer") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Layer Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -973,7 +1748,25 @@ private fun ColorTabContent(
                 ).forEach { (pal, label) ->
                     FilterChip(
                         selected = cfg.palette == pal,
-                        onClick = { callbacks.onUpdateCubism(pal, null, null, null, null, null) },
+                        onClick = { callbacks.onUpdateCubism(null, pal, null, null, null, null, null, null, null) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
+        }
+
+        effects.filterIsInstance<MangaConfig>().firstOrNull()?.let { cfg ->
+            Text("Manga Ink & Color Mode", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    MangaColorMode.CLASSIC_BW to "Classic B&W",
+                    MangaColorMode.COLOR_MANGA to "Color Manga",
+                    MangaColorMode.WARM_PRINT to "Warm Print",
+                ).forEach { (mode, label) ->
+                    FilterChip(
+                        selected = cfg.colorMode == mode,
+                        onClick = { callbacks.onUpdateManga(mode, null, null, null, null, null) },
                         label = { Text(label) },
                     )
                 }

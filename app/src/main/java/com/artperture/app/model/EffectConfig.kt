@@ -99,13 +99,106 @@ enum class CubismPalette {
 }
 
 @Serializable
+enum class CubismMode {
+    HARD_EDGE,
+    FACETED,
+}
+
+@Serializable
 @SerialName("cubism")
 data class CubismConfig(
+    val mode: CubismMode = CubismMode.HARD_EDGE,
     val palette: CubismPalette = CubismPalette.PHOTO_SYNTHETIC,
     val facetSize: Float = 0.075f,
     val fractureShift: Float = 0.45f,
     val angleJitter: Float = 0.35f,
     val edgeInk: Float = 0.45f,
+    val planeShading: Float = 0.65f,
+    val brushTexture: Float = 0.45f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class ClothWarpMode {
+    PULL_SWATH,
+    RADIAL,
+}
+
+@Serializable
+enum class ClothWarpLayerOrder {
+    OVER_UNMASKED,
+    UNDER_UNMASKED,
+}
+
+@Serializable
+data class ClothWarpPoint(
+    val grabX: Float = 0.38f,
+    val grabY: Float = 0.62f,
+    val pullX: Float = 0.68f,
+    val pullY: Float = 0.34f,
+    val radiusScale: Float = 1f,
+    val strengthScale: Float = 1f,
+)
+
+@Serializable
+@SerialName("cloth_warp")
+data class ClothWarpConfig(
+    val mode: ClothWarpMode = ClothWarpMode.PULL_SWATH,
+    val layerOrder: ClothWarpLayerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+    val points: List<ClothWarpPoint> = listOf(ClothWarpPoint()),
+    val pullStrength: Float = 0.72f,
+    val clothRadius: Float = 0.38f,
+    val foldCount: Float = 6f,
+    val foldSheen: Float = 0.65f,
+    val refraction: Float = 0.45f,
+    val radialTwist: Float = 0.25f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig {
+    companion object {
+        const val MAX_POINTS = 6
+    }
+}
+
+@Serializable
+enum class BlockHeightMode {
+    LUMINANCE_RELIEF,
+    RANDOM_TILES,
+}
+
+@Serializable
+@SerialName("blocky_relief")
+data class BlockyReliefConfig(
+    val heightMode: BlockHeightMode = BlockHeightMode.LUMINANCE_RELIEF,
+    val gridDensity: Float = 16f,
+    val elevation: Float = 0.68f,
+    val shadowDepth: Float = 0.74f,
+    val bevelStrength: Float = 0.65f,
+    val heightJitter: Float = 0.42f,
+    val lightAngleDeg: Float = 315f,
+    val seed: Int = 23,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class MangaColorMode {
+    CLASSIC_BW,
+    COLOR_MANGA,
+    WARM_PRINT,
+}
+
+@Serializable
+@SerialName("manga")
+data class MangaConfig(
+    val colorMode: MangaColorMode = MangaColorMode.CLASSIC_BW,
+    val inkWeight: Float = 0.65f,
+    val screentoneDensity: Float = 0.55f,
+    val shadowDepth: Float = 0.60f,
+    val speedLines: Float = 0f,
+    val focusX: Float = 0.5f,
+    val focusY: Float = 0.45f,
     override val opacity: Float = 1f,
     override val enabled: Boolean = true,
 ) : EffectConfig

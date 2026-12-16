@@ -19,8 +19,8 @@ class AnisotropicKuwaharaPass(context: Context) : RenderPass<KuwaharaConfig> {
         isFirstPass: Boolean,
     ): Int {
         if (!config.enabled || config.opacity <= 0.001f) return 0
-        val resScale = maxOf(minOf(fullWidth, fullHeight) / 1000f, 0.6f)
-        return ceil(config.brushRadius * resScale + 8f).toInt().coerceIn(8, 48)
+        val resScale = maxOf(minOf(fullWidth, fullHeight) / 900f, 0.65f)
+        return ceil(config.brushRadius * resScale * 2.5f + 16f).toInt().coerceIn(16, 64)
     }
 
     override fun render(context: PassContext, config: KuwaharaConfig) {

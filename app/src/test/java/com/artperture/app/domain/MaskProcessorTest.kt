@@ -90,4 +90,36 @@ class MaskProcessorTest {
             anchors.all { it.cy < 0.45f },
         )
     }
+
+    @Test
+    fun saliencyForegroundAndBackgroundMasksSeparateBuildingFromSkyBackdrop() {
+        val w = 32
+        val h = 32
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val idx = y * w + x
+                val isBuilding = x in 10..21 && y >= 9
+                pixels[idx] = when {
+                    isBuilding && (x + y) % 2 == 0 -> 0xFF1F2429.toInt()
+                    isBuilding -> 0xFF3A444D.toInt()
+                    else -> 0xFF8EC5F5.toInt() // Bright sky backdrop on outer/top region
+                }
+            }
+        }
+
+        val sky = MaskProcessor.buildSkyMask(pixels, w, h, backgroundMask = null)
+        val subject = MaskProcessor.buildBorderContrastSaliencyMask(pixels, w, h, sky)
+        val foreground = MaskProcessor.buildForegroundMask(pixels, w, h, subject, sky)
+        val background = MaskProcessor.buildBackgroundMask(subject, foreground, sky)
+
+        val buildingIdx = 18 * w + 16
+        val upperSkyIdx = 3 * w + 4
+
+        assertTrue("Expected building center subject score > 0.5, got ${subject[buildingIdx]}", subject[buildingIdx] > 0.5f)
+        assertTrue("Expected upper sky score < 0.25 in subject, got ${subject[upperSkyIdx]}", subject[upperSkyIdx] < 0.25f)
+        assertTrue("Expected foreground > 0.5 on building, got ${foreground[buildingIdx]}", foreground[buildingIdx] > 0.5f)
+        assertTrue("Expected background to exclude building (< 0.35), got ${background[buildingIdx]}", background[buildingIdx] < 0.35f)
+        assertTrue("Expected background to include upper sky (> 0.65), got ${background[upperSkyIdx]}", background[upperSkyIdx] > 0.65f)
+    }
 }

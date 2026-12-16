@@ -65,9 +65,20 @@ class ShaderProgram(
         if (loc >= 0) GLES30.glUniform2f(loc, x, y)
     }
 
+    fun setVec3(name: String, x: Float, y: Float, z: Float) {
+        val loc = uniformLocation(name)
+        if (loc >= 0) GLES30.glUniform3f(loc, x, y, z)
+    }
+
     fun setVec4(name: String, x: Float, y: Float, z: Float, w: Float) {
         val loc = uniformLocation(name)
         if (loc >= 0) GLES30.glUniform4f(loc, x, y, z, w)
+    }
+
+    fun setVec2Array(name: String, count: Int, values: FloatArray) {
+        if (count <= 0) return
+        val loc = uniformLocation(name)
+        if (loc >= 0) GLES30.glUniform2fv(loc, count, values, 0)
     }
 
     fun setVec4Array(name: String, count: Int, values: FloatArray) {

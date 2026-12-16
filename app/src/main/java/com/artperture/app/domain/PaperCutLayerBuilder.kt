@@ -82,6 +82,71 @@ object PaperCutLayerBuilder {
         return removeSmallIslands(labels, width, height, minIslandPx)
     }
 
+    fun extractAutoLayerMasks(
+        cleanedLayers: IntArray,
+        width: Int,
+        height: Int,
+        layerCount: Int,
+    ): Map<String, FloatArray> {
+        val total = width * height
+        if (width <= 0 || height <= 0 || cleanedLayers.size < total) return emptyMap()
+        val n = layerCount.coerceIn(2, 7)
+        val result = LinkedHashMap<String, FloatArray>(n)
+        for (k in 0 until n) {
+            val arr = FloatArray(total)
+            for (i in 0 until total) {
+                if (cleanedLayers[i] == k) arr[i] = 1f
+            }
+            result["auto_$k"] = arr
+        }
+        return result
+    }
+
+    /**
+     * Composites both auto-extracted and user-created named mask layers bottom-to-top by [PaperCutLayer.orderIndex]
+     * into an R8 height map for 3D Paper Cut shadows and edge rim highlights.
+     */
+    fun composeMultiLayerHeightMap(
+        layerMasks: Map<String, FloatArray>,
+        layers: List<PaperCutLayer>,
+        width: Int,
+        height: Int,
+    ): MaskData {
+        val total = width * height
+        if (width <= 0 || height <= 0 || layers.isEmpty()) {
+            return MaskData(0, 0, ByteArray(0))
+        }
+
+        val ordered = layers.sortedBy { it.orderIndex }
+        val visibleLayers = ordered.filter { it.visible }
+        if (visibleLayers.isEmpty()) {
+            return MaskData(width, height, ByteArray(total) { 12 })
+        }
+
+        val visCount = visibleLayers.size
+        val heights = FloatArray(total) {
+            (0.14f + visibleLayers.first().depthOffset).coerceIn(0.05f, 1f)
+        }
+
+        visibleLayers.forEachIndexed { visRank, layer ->
+            val mask = layerMasks[layer.id] ?: return@forEachIndexed
+            if (mask.size < total) return@forEachIndexed
+            val base = 0.14f + 0.84f * (visRank.toFloat() / (visCount - 1).coerceAtLeast(1))
+            val layerH = (base + layer.depthOffset).coerceIn(0.05f, 1f)
+            for (i in 0 until total) {
+                val m = mask[i].coerceIn(0f, 1f)
+                if (m <= 0.35f) continue
+                val blend = ((m - 0.35f) / 0.30f).coerceIn(0f, 1f)
+                heights[i] = heights[i] * (1f - blend) + layerH * blend
+            }
+        }
+
+        val bytes = ByteArray(total) { i ->
+            (heights[i] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        }
+        return MaskData(width = width, height = height, alpha = bytes)
+    }
+
     fun composeLayerHeightMap(
         cleanedLayers: IntArray,
         width: Int,
@@ -94,12 +159,20 @@ object PaperCutLayerBuilder {
             return MaskData(0, 0, ByteArray(0))
         }
 
-        val n = layerCount.coerceIn(3, 7)
-        val byId = layers.associateBy { it.id }
+        val n = layerCount.coerceIn(2, 7)
+        val byBand = layers.mapNotNull { l ->
+            val band = l.autoBandIndex ?: l.id.removePrefix("auto_").toIntOrNull()
+            if (band != null) band to l else null
+        }.toMap()
 
         // Map ordered visible layers smoothly to [0.12 .. 1.0]; hidden layers drop back to nearest lower visible height
-        val ordered = (0 until n).map { id ->
-            byId[id] ?: PaperCutLayer(id = id, label = "Layer ${id + 1}", orderIndex = id)
+        val ordered = (0 until n).map { band ->
+            byBand[band] ?: PaperCutLayer(
+                id = "auto_$band",
+                name = "Layer ${band + 1}",
+                orderIndex = band,
+                autoBandIndex = band,
+            )
         }.sortedBy { it.orderIndex }
 
         val idToHeight = FloatArray(n)
@@ -107,14 +180,16 @@ object PaperCutLayerBuilder {
         val visibleCount = ordered.count { it.visible }.coerceAtLeast(1)
         var visRank = 0
         for (layer in ordered) {
+            val band = layer.autoBandIndex ?: layer.id.removePrefix("auto_").toIntOrNull() ?: continue
+            if (band !in 0 until n) continue
             if (layer.visible) {
                 val base = 0.14f + 0.84f * (visRank.toFloat() / (visibleCount - 1).coerceAtLeast(1))
                 val h = (base + layer.depthOffset).coerceIn(0.05f, 1f)
-                idToHeight[layer.id] = h
+                idToHeight[band] = h
                 lastVisibleHeight = h
                 visRank++
             } else {
-                idToHeight[layer.id] = lastVisibleHeight
+                idToHeight[band] = lastVisibleHeight
             }
         }
 

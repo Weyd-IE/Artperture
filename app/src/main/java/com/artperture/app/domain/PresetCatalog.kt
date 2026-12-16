@@ -1,15 +1,24 @@
 package com.artperture.app.domain
 
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.BlockHeightMode
+import com.artperture.app.model.BlockyReliefConfig
+import com.artperture.app.model.ClothWarpConfig
+import com.artperture.app.model.ClothWarpLayerOrder
+import com.artperture.app.model.ClothWarpMode
+import com.artperture.app.model.ClothWarpPoint
 import com.artperture.app.model.ConstructivismColorMode
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.ConstructivismMode
 import com.artperture.app.model.CubismConfig
+import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
+import com.artperture.app.model.MangaColorMode
+import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PaperCutFrame
 import com.artperture.app.model.PaperCutLayer
@@ -41,6 +50,9 @@ object PresetCatalog {
     const val STYLE_CONSTRUCTIVISM = "constructivism"
     const val STYLE_LOW_POLY = "low_poly"
     const val STYLE_CUBISM = "cubism"
+    const val STYLE_BLOCKY_RELIEF = "blocky_relief"
+    const val STYLE_CLOTH_WARP = "cloth_warp"
+    const val STYLE_MANGA = "manga"
     const val STYLE_FAUVISM = "fauvism"
     const val STYLE_POINTILLISM = "pointillism"
     const val STYLE_SHATTERED_GLASS = "shattered_glass"
@@ -49,13 +61,16 @@ object PresetCatalog {
 
     val styles: List<StyleDescriptor> = listOf(
         StyleDescriptor(STYLE_VORTEX_SWIRL, "Sunset Swirls", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_CLOTH_WARP, "Cloth Warp", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_POST_IMPRESSIONISM, "Post-Impressionism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_PAPER_CUT_3D, "3D Paper Cut", StyleCategory.PAPER_3D),
+        StyleDescriptor(STYLE_BLOCKY_RELIEF, "Blocky Relief", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_FAUVISM, "Fauvism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_SHATTERED_GLASS, "Shattered Glass", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_CONSTRUCTIVISM, "Constructivism", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_LOW_POLY, "Low-Poly Facets", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_CUBISM, "Cubism", StyleCategory.GEOMETRIC),
+        StyleDescriptor(STYLE_MANGA, "Manga", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_POINTILLISM, "Pointillism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_STAINED_GLASS, "Stained Glass", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_LUT_GRADE, "Color Grade", StyleCategory.COLOR),
@@ -340,32 +355,208 @@ object PresetCatalog {
                     )
                 ),
             ),
+            // Cloth Warp (Uro-style space-fabric pinch & folds, original colors preserved)
+            ArtPreset(
+                id = "cloth_warp_silk_pinch",
+                name = "Silk Pinch",
+                styleId = STYLE_CLOTH_WARP,
+                effects = listOf(
+                    ClothWarpConfig(
+                        mode = ClothWarpMode.PULL_SWATH,
+                        layerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+                        points = listOf(ClothWarpPoint(grabX = 0.38f, grabY = 0.62f, pullX = 0.68f, pullY = 0.34f)),
+                        pullStrength = 0.72f,
+                        clothRadius = 0.38f,
+                        foldCount = 6f,
+                        foldSheen = 0.65f,
+                        refraction = 0.45f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cloth_warp_sky_pull",
+                name = "Sky Pull",
+                styleId = STYLE_CLOTH_WARP,
+                effects = listOf(
+                    ClothWarpConfig(
+                        mode = ClothWarpMode.PULL_SWATH,
+                        layerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+                        points = listOf(ClothWarpPoint(grabX = 0.30f, grabY = 0.45f, pullX = 0.72f, pullY = 0.18f)),
+                        pullStrength = 0.85f,
+                        clothRadius = 0.48f,
+                        foldCount = 7f,
+                        foldSheen = 0.72f,
+                        refraction = 0.55f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cloth_warp_radial_pinch",
+                name = "Radial Pinch",
+                styleId = STYLE_CLOTH_WARP,
+                effects = listOf(
+                    ClothWarpConfig(
+                        mode = ClothWarpMode.RADIAL,
+                        layerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+                        points = listOf(ClothWarpPoint(grabX = 0.50f, grabY = 0.48f, pullX = 0.72f, pullY = 0.35f)),
+                        pullStrength = 0.76f,
+                        clothRadius = 0.42f,
+                        foldCount = 8f,
+                        foldSheen = 0.68f,
+                        refraction = 0.48f,
+                        radialTwist = 0.30f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cloth_warp_dual_fold",
+                name = "Dual Fold",
+                styleId = STYLE_CLOTH_WARP,
+                effects = listOf(
+                    ClothWarpConfig(
+                        mode = ClothWarpMode.PULL_SWATH,
+                        layerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+                        points = listOf(
+                            ClothWarpPoint(grabX = 0.32f, grabY = 0.64f, pullX = 0.66f, pullY = 0.36f),
+                            ClothWarpPoint(grabX = 0.68f, grabY = 0.28f, pullX = 0.35f, pullY = 0.18f, radiusScale = 0.85f),
+                        ),
+                        pullStrength = 0.74f,
+                        clothRadius = 0.34f,
+                        foldCount = 6f,
+                        foldSheen = 0.66f,
+                        refraction = 0.45f,
+                    )
+                ),
+            ),
+            // Blocky Relief (3D elevated/recessed square block grid with cast shadows, original colors preserved)
+            ArtPreset(
+                id = "blocky_relief_grid",
+                name = "3D Block Grid",
+                styleId = STYLE_BLOCKY_RELIEF,
+                effects = listOf(
+                    BlockyReliefConfig(
+                        heightMode = BlockHeightMode.LUMINANCE_RELIEF,
+                        gridDensity = 16f,
+                        elevation = 0.68f,
+                        shadowDepth = 0.74f,
+                        bevelStrength = 0.65f,
+                        heightJitter = 0.42f,
+                        lightAngleDeg = 315f,
+                        seed = 23,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "blocky_relief_kinetic",
+                name = "Kinetic Tiles",
+                styleId = STYLE_BLOCKY_RELIEF,
+                effects = listOf(
+                    BlockyReliefConfig(
+                        heightMode = BlockHeightMode.RANDOM_TILES,
+                        gridDensity = 12f,
+                        elevation = 0.80f,
+                        shadowDepth = 0.82f,
+                        bevelStrength = 0.75f,
+                        heightJitter = 0.85f,
+                        lightAngleDeg = 315f,
+                        seed = 71,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "blocky_relief_micro",
+                name = "Micro Cubes",
+                styleId = STYLE_BLOCKY_RELIEF,
+                effects = listOf(
+                    BlockyReliefConfig(
+                        heightMode = BlockHeightMode.LUMINANCE_RELIEF,
+                        gridDensity = 28f,
+                        elevation = 0.55f,
+                        shadowDepth = 0.65f,
+                        bevelStrength = 0.55f,
+                        heightJitter = 0.30f,
+                        lightAngleDeg = 315f,
+                        seed = 11,
+                    )
+                ),
+            ),
             // Cubism
             ArtPreset(
-                id = "cubism_synthetic",
-                name = "Synthetic Cubism",
+                id = "cubism_hard_edge",
+                name = "Analytical Hard-Edge",
                 styleId = STYLE_CUBISM,
                 effects = listOf(
                     CubismConfig(
+                        mode = CubismMode.HARD_EDGE,
+                        palette = CubismPalette.PHOTO_SYNTHETIC,
+                        facetSize = 0.085f,
+                        fractureShift = 0.42f,
+                        angleJitter = 0.32f,
+                        edgeInk = 0.48f,
+                        planeShading = 0.68f,
+                        brushTexture = 0.45f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cubism_faceted",
+                name = "Synthetic Facets",
+                styleId = STYLE_CUBISM,
+                effects = listOf(
+                    CubismConfig(
+                        mode = CubismMode.FACETED,
                         palette = CubismPalette.PHOTO_SYNTHETIC,
                         facetSize = 0.075f,
                         fractureShift = 0.48f,
                         angleJitter = 0.35f,
                         edgeInk = 0.45f,
+                        planeShading = 0.40f,
+                        brushTexture = 0.25f,
+                    )
+                ),
+            ),
+            // Manga (G-Pen ink contours, Ben-Day screentones, cross-hatching & optional action speedlines)
+            ArtPreset(
+                id = "manga_classic_shonen",
+                name = "Classic Shonen",
+                styleId = STYLE_MANGA,
+                effects = listOf(
+                    MangaConfig(
+                        colorMode = MangaColorMode.CLASSIC_BW,
+                        inkWeight = 0.65f,
+                        screentoneDensity = 0.55f,
+                        shadowDepth = 0.60f,
+                        speedLines = 0f,
                     )
                 ),
             ),
             ArtPreset(
-                id = "cubism_subtle_fracture",
-                name = "Clean Planes",
-                styleId = STYLE_CUBISM,
+                id = "manga_color_edition",
+                name = "Color Manga",
+                styleId = STYLE_MANGA,
                 effects = listOf(
-                    CubismConfig(
-                        palette = CubismPalette.PHOTO_SYNTHETIC,
-                        facetSize = 0.095f,
-                        fractureShift = 0.32f,
-                        angleJitter = 0.22f,
-                        edgeInk = 0.25f,
+                    MangaConfig(
+                        colorMode = MangaColorMode.COLOR_MANGA,
+                        inkWeight = 0.60f,
+                        screentoneDensity = 0.42f,
+                        shadowDepth = 0.50f,
+                        speedLines = 0f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "manga_action_panel",
+                name = "Action Panel",
+                styleId = STYLE_MANGA,
+                effects = listOf(
+                    MangaConfig(
+                        colorMode = MangaColorMode.CLASSIC_BW,
+                        inkWeight = 0.72f,
+                        screentoneDensity = 0.50f,
+                        shadowDepth = 0.68f,
+                        speedLines = 0.65f,
+                        focusX = 0.5f,
+                        focusY = 0.45f,
                     )
                 ),
             ),

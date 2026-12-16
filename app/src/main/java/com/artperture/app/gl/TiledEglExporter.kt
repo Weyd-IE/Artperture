@@ -8,6 +8,8 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES30
+import com.artperture.app.domain.AppliedFilterStackPlanner
+import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.MaskData
 import java.nio.ByteBuffer
@@ -16,7 +18,8 @@ import kotlin.math.ceil
 
 /**
  * Headless EGL14 Pbuffer + tiled offscreen FBO renderer for full-resolution (up to 12 MP) exports.
- * Keeps peak GPU + RAM footprint safely bounded on Adreno 610 / 4 GB RAM devices.
+ * Keeps peak GPU + RAM footprint safely bounded on Adreno 610 / 4 GB RAM devices and splits
+ * multi-filter stacks cleanly into seam-free chunks when a spatial warp follows another filter.
  */
 class TiledEglExporter(private val context: Context) {
 
@@ -25,15 +28,50 @@ class TiledEglExporter(private val context: Context) {
         effects: List<EffectConfig>,
         maskData: MaskData? = null,
         layerMapData: MaskData? = null,
+        appliedStages: List<AppliedFilterStage> = emptyList(),
         onTileProgress: (tileIndex: Int, totalTiles: Int) -> Unit,
+    ): Bitmap {
+        val allStages = AppliedFilterStackPlanner.buildRenderableStages(
+            appliedStages = appliedStages,
+            activeEffects = effects,
+            activeMaskData = maskData,
+            activeLayerMapData = layerMapData,
+        )
+        val chunks = AppliedFilterStackPlanner.splitIntoExportChunks(allStages)
+            .ifEmpty { listOf(emptyList()) }
+
+        val fullWidth = sourceBitmap.width
+        val fullHeight = sourceBitmap.height
+        val cols = ceil(fullWidth.toDouble() / TILE_SIZE).toInt().coerceAtLeast(1)
+        val rows = ceil(fullHeight.toDouble() / TILE_SIZE).toInt().coerceAtLeast(1)
+        val tilesPerChunk = cols * rows
+        val totalTilesAll = tilesPerChunk * chunks.size
+
+        var currentInput = sourceBitmap
+        for (chunkIndex in chunks.indices) {
+            val chunk = chunks[chunkIndex]
+            val offset = chunkIndex * tilesPerChunk
+            currentInput = renderChunkTiled(
+                sourceBitmap = currentInput,
+                chunkStages = chunk,
+            ) { localTile ->
+                onTileProgress(offset + localTile, totalTilesAll)
+            }
+        }
+        return currentInput
+    }
+
+    private fun renderChunkTiled(
+        sourceBitmap: Bitmap,
+        chunkStages: List<AppliedFilterStage>,
+        onLocalTileDone: (tileIndex: Int) -> Unit,
     ): Bitmap {
         val fullWidth = sourceBitmap.width
         val fullHeight = sourceBitmap.height
 
         val eglState = createHeadlessEglContext()
         var sourceTexId = 0
-        var maskTexId = 0
-        var layerMapTexId = 0
+        val uploadedStageTextures = mutableListOf<Int>()
         var pipeline: ArtPipelineRenderer? = null
         val outputPool = FboScratchPool()
 
@@ -44,31 +82,32 @@ class TiledEglExporter(private val context: Context) {
             }
 
             sourceTexId = GlTextureUtils.uploadBitmapTexture(sourceBitmap)
-            if (maskData != null && maskData.alpha.isNotEmpty()) {
-                maskTexId = GlTextureUtils.uploadMaskR8Texture(maskData)
+            val renderStages = chunkStages.map { st ->
+                val mTex = st.maskData?.takeIf { it.alpha.isNotEmpty() }?.let {
+                    GlTextureUtils.uploadMaskR8Texture(it).also { id -> uploadedStageTextures.add(id) }
+                } ?: 0
+                val lTex = st.layerMapData?.takeIf { it.alpha.isNotEmpty() }?.let {
+                    GlTextureUtils.uploadMaskR8Texture(it).also { id -> uploadedStageTextures.add(id) }
+                } ?: 0
+                RenderStage(effects = st.effects, maskTexId = mTex, layerMapTexId = lTex)
             }
-            if (layerMapData != null && layerMapData.alpha.isNotEmpty()) {
-                layerMapTexId = GlTextureUtils.uploadMaskR8Texture(layerMapData)
-            }
+
             // Recycle input bitmap right after GL upload so output bitmap never doubles peak heap.
             if (!sourceBitmap.isRecycled) {
                 sourceBitmap.recycle()
             }
 
             pipeline = ArtPipelineRenderer(context)
-            val halo = pipeline.requiredHaloPx(effects, fullWidth, fullHeight)
+            val halo = pipeline.requiredHaloPxForStages(renderStages, fullWidth, fullHeight)
 
             val cols = ceil(fullWidth.toDouble() / TILE_SIZE).toInt().coerceAtLeast(1)
             val rows = ceil(fullHeight.toDouble() / TILE_SIZE).toInt().coerceAtLeast(1)
-            val totalTiles = cols * rows
 
             val outputBitmap = Bitmap.createBitmap(fullWidth, fullHeight, Bitmap.Config.ARGB_8888)
-            val maxReadW = TILE_SIZE
-            val maxReadH = TILE_SIZE
             val rgbaBuffer = ByteBuffer
-                .allocateDirect(maxReadW * maxReadH * 4)
+                .allocateDirect(TILE_SIZE * TILE_SIZE * 4)
                 .order(ByteOrder.nativeOrder())
-            val argbPixels = IntArray(maxReadW * maxReadH)
+            val argbPixels = IntArray(TILE_SIZE * TILE_SIZE)
 
             var tileCounter = 0
             for (ty in 0 until rows) {
@@ -103,13 +142,11 @@ class TiledEglExporter(private val context: Context) {
                         vScale = fboH.toFloat() / fullHeight.toFloat(),
                     )
 
-                    pipeline.render(
+                    pipeline.renderStages(
                         sourceTexId = sourceTexId,
-                        maskTexId = maskTexId,
-                        layerMapTexId = layerMapTexId,
+                        stages = renderStages,
                         fullWidth = fullWidth,
                         fullHeight = fullHeight,
-                        effects = effects,
                         bypassEffects = false,
                         targetFboId = tileTarget.fboId,
                         viewportX = 0,
@@ -146,7 +183,7 @@ class TiledEglExporter(private val context: Context) {
                     outputBitmap.setPixels(argbPixels, 0, copyW, tileX, tileY, copyW, copyH)
 
                     tileCounter++
-                    onTileProgress(tileCounter, totalTiles)
+                    onLocalTileDone(tileCounter)
                 }
             }
 
@@ -154,8 +191,7 @@ class TiledEglExporter(private val context: Context) {
         } finally {
             outputPool.release()
             pipeline?.release()
-            GlTextureUtils.deleteTexture(layerMapTexId)
-            GlTextureUtils.deleteTexture(maskTexId)
+            uploadedStageTextures.forEach { GlTextureUtils.deleteTexture(it) }
             GlTextureUtils.deleteTexture(sourceTexId)
             destroyHeadlessEglContext(eglState)
         }

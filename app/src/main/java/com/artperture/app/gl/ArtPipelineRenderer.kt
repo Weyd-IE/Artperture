@@ -5,8 +5,14 @@ import android.opengl.GLES30
 import com.artperture.app.R
 import com.artperture.app.model.EffectConfig
 
+data class RenderStage(
+    val effects: List<EffectConfig>,
+    val maskTexId: Int = 0,
+    val layerMapTexId: Int = 0,
+)
+
 /**
- * Executes an ordered list of [EffectConfig] passes inside any active OpenGL ES 3.0 context
+ * Executes an ordered list of [RenderStage] passes inside any active OpenGL ES 3.0 context
  * (shared identically by live preview and tiled offscreen export).
  */
 class ArtPipelineRenderer(context: Context) {
@@ -19,11 +25,14 @@ class ArtPipelineRenderer(context: Context) {
     private val scratchPool = FboScratchPool()
     private var whiteFallbackTexId: Int = GlTextureUtils.createWhiteFallbackTexture()
 
-    fun requiredHaloPx(effects: List<EffectConfig>, fullWidth: Int, fullHeight: Int): Int {
-        val active = effects.filter { it.enabled && it.opacity > 0.001f }
-        if (active.isEmpty()) return 0
+    fun requiredHaloPx(effects: List<EffectConfig>, fullWidth: Int, fullHeight: Int): Int =
+        requiredHaloPxForStages(listOf(RenderStage(effects)), fullWidth, fullHeight)
+
+    fun requiredHaloPxForStages(stages: List<RenderStage>, fullWidth: Int, fullHeight: Int): Int {
+        val flattened = stages.flatMap { st -> st.effects.filter { it.enabled && it.opacity > 0.001f } }
+        if (flattened.isEmpty()) return 0
         var total = 0
-        active.forEachIndexed { index, config ->
+        flattened.forEachIndexed { index, config ->
             total += requiredHaloForConfig(config, fullWidth, fullHeight, isFirstPass = index == 0)
         }
         return total.coerceIn(0, 64)
@@ -46,15 +55,54 @@ class ArtPipelineRenderer(context: Context) {
         fboWidth: Int,
         fboHeight: Int,
     ) {
-        val active = if (bypassEffects) emptyList() else effects.filter { it.enabled && it.opacity > 0.001f }
-        val flipY = if (targetFboId == 0) 1f else -1f
-        val effectiveMaskTexId = if (maskTexId != 0) maskTexId else whiteFallbackTexId
+        renderStages(
+            sourceTexId = sourceTexId,
+            stages = listOf(RenderStage(effects, maskTexId, layerMapTexId)),
+            fullWidth = fullWidth,
+            fullHeight = fullHeight,
+            bypassEffects = bypassEffects,
+            targetFboId = targetFboId,
+            viewportX = viewportX,
+            viewportY = viewportY,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            tileUvRect = tileUvRect,
+            fboWidth = fboWidth,
+            fboHeight = fboHeight,
+        )
+    }
 
-        if (active.isEmpty()) {
+    fun renderStages(
+        sourceTexId: Int,
+        stages: List<RenderStage>,
+        fullWidth: Int,
+        fullHeight: Int,
+        bypassEffects: Boolean,
+        targetFboId: Int,
+        viewportX: Int,
+        viewportY: Int,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        tileUvRect: TileUvRect,
+        fboWidth: Int,
+        fboHeight: Int,
+    ) {
+        val activePasses = if (bypassEffects) {
+            emptyList()
+        } else {
+            stages.flatMap { st ->
+                st.effects
+                    .filter { it.enabled && it.opacity > 0.001f }
+                    .map { eff -> Triple(eff, st.maskTexId, st.layerMapTexId) }
+            }
+        }
+        val flipY = if (targetFboId == 0) 1f else -1f
+
+        if (activePasses.isEmpty()) {
             val ctx = PassContext(
                 sourceTexId = sourceTexId,
-                maskTexId = effectiveMaskTexId,
-                depthTexId = layerMapTexId,
+                maskTexId = whiteFallbackTexId,
+                depthTexId = 0,
                 fullWidth = fullWidth,
                 fullHeight = fullHeight,
                 targetFboId = targetFboId,
@@ -74,16 +122,17 @@ class ArtPipelineRenderer(context: Context) {
         }
 
         var currentTexId = sourceTexId
-        for (i in active.indices) {
+        for (i in activePasses.indices) {
             val isFirst = i == 0
-            val isLast = i == active.lastIndex
-            val config = active[i]
+            val isLast = i == activePasses.lastIndex
+            val (config, stageMaskTex, stageLayerMapTex) = activePasses[i]
+            val effectiveMaskTexId = if (stageMaskTex != 0) stageMaskTex else whiteFallbackTexId
 
             if (isLast) {
                 val ctx = PassContext(
                     sourceTexId = currentTexId,
                     maskTexId = effectiveMaskTexId,
-                    depthTexId = layerMapTexId,
+                    depthTexId = stageLayerMapTex,
                     fullWidth = fullWidth,
                     fullHeight = fullHeight,
                     targetFboId = targetFboId,
@@ -109,7 +158,7 @@ class ArtPipelineRenderer(context: Context) {
                 val ctx = PassContext(
                     sourceTexId = currentTexId,
                     maskTexId = effectiveMaskTexId,
-                    depthTexId = layerMapTexId,
+                    depthTexId = stageLayerMapTex,
                     fullWidth = fullWidth,
                     fullHeight = fullHeight,
                     targetFboId = intermediate.fboId,

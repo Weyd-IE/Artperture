@@ -1,14 +1,18 @@
 package com.artperture.app.model
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class PaperCutLayer(
-    val id: Int,
-    val label: String,
+    val id: String,
+    @JsonNames("label") val name: String,
     val visible: Boolean = true,
     val depthOffset: Float = 0f,
-    val orderIndex: Int = id,
+    val orderIndex: Int = 0,
+    val autoBandIndex: Int? = null,
 ) {
     companion object {
         fun defaultLayers(count: Int): List<PaperCutLayer> {
@@ -22,11 +26,12 @@ data class PaperCutLayer(
             }
             return List(n) { idx ->
                 PaperCutLayer(
-                    id = idx,
-                    label = labels[idx],
+                    id = "auto_$idx",
+                    name = labels[idx],
                     visible = true,
                     depthOffset = 0f,
                     orderIndex = idx,
+                    autoBandIndex = idx,
                 )
             }
         }

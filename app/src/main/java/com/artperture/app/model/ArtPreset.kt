@@ -22,6 +22,7 @@ object ArtPresetCodec {
     val json: Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        isLenient = true
         classDiscriminator = "type"
         prettyPrint = true
     }

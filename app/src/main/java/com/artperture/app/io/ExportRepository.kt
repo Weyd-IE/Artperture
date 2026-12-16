@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import com.artperture.app.gl.TiledEglExporter
+import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.JpegQuality
@@ -32,6 +33,7 @@ class ExportRepository(
         effects: List<EffectConfig>,
         maskData: MaskData? = null,
         layerMapData: MaskData? = null,
+        appliedStages: List<AppliedFilterStage> = emptyList(),
         quality: JpegQuality,
         onProgress: (ExportProgress) -> Unit,
     ): String = withContext(Dispatchers.Default) {
@@ -45,7 +47,13 @@ class ExportRepository(
         val tempFile = File(context.cacheDir, "${TEMP_PREFIX}${System.nanoTime()}.jpg")
 
         try {
-            renderedBitmap = exporter.renderFullResolution(fullResSource, effects, maskData, layerMapData) { tile, total ->
+            renderedBitmap = exporter.renderFullResolution(
+                sourceBitmap = fullResSource,
+                effects = effects,
+                maskData = maskData,
+                layerMapData = layerMapData,
+                appliedStages = appliedStages,
+            ) { tile, total ->
                 onProgress(ExportProgress.Rendering(tile, total))
             }
 
