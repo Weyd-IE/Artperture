@@ -85,7 +85,11 @@ class ArtPresetSerializationTest {
                 LutGradeConfig(lutId = LutGradeConfig.BUILTIN_LUT_STARRY),
                 SandevistanConfig(trailCount = 9),
                 CyberpsychosisConfig(echoCount = 5),
-                SpatialSlashConfig(slashes = listOf(SlashLine(0.1f, 0.8f, 0.9f, 0.2f))),
+                SpatialSlashConfig(
+                    slashes = listOf(SlashLine(0.1f, 0.8f, 0.9f, 0.2f)),
+                    tearOpen = 0.45f,
+                    seamColorArgb = 0xFFD91E2AL,
+                ),
                 SingularityConfig(anchors = listOf(SingularityAnchor(0.5f, 0.5f, 0.3f, 1.2f))),
                 PortalRippleConfig(shapeMode = PortalShapeMode.MASK_REGION),
                 MirrorDimensionConfig(mode = MirrorDimensionMode.KALEIDOSCOPE, foldCount = 8f),

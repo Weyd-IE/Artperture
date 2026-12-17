@@ -34,7 +34,6 @@ class CyberpsychosisPass(context: Context) : RenderPass<CyberpsychosisConfig> {
         program.setFloat("uSpread", config.spread)
         program.setFloat("uWarpAmount", config.warpAmount)
         program.setFloat("uNeonEdgeStrength", config.neonEdgeStrength)
-        program.setFloat("uGlitchSplit", config.glitchSplit)
         program.setInt("uPalette", paletteIdx)
         context.bindTargetAndDraw()
     }

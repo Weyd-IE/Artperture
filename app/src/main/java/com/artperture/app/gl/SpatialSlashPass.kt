@@ -21,7 +21,8 @@ class SpatialSlashPass(context: Context) : RenderPass<SpatialSlashConfig> {
     ): Int {
         if (isFirstPass || !config.enabled || config.opacity <= 0.001f) return 0
         val maxDim = maxOf(fullWidth, fullHeight).toFloat()
-        return ceil(config.offsetAmount * maxDim * 0.09f).toInt().coerceIn(8, 96)
+        val shiftPx = maxOf(config.offsetAmount * 0.09f, config.tearOpen * 0.08f) * maxDim
+        return ceil(shiftPx).toInt().coerceIn(8, 96)
     }
 
     override fun render(context: PassContext, config: SpatialSlashConfig) {
@@ -36,9 +37,19 @@ class SpatialSlashPass(context: Context) : RenderPass<SpatialSlashConfig> {
         program.setInt("uSlashCount", lines.size)
         program.setVec4Array("uSlashes", lines.size, slashBuffer)
         program.setFloat("uOffsetAmount", config.offsetAmount)
+        program.setFloat("uTearOpen", config.tearOpen)
         program.setFloat("uSeamWidth", config.seamWidth)
         program.setFloat("uChromaticFringe", config.chromaticFringe)
         program.setFloat("uGlowIntensity", config.glowIntensity)
+        program.setFloat("uEdgeIrregularity", config.edgeIrregularity)
+        program.setFloat("uVoidDepth", config.voidDepth)
+        val argb = config.seamColorArgb
+        program.setVec3(
+            "uSeamColor",
+            ((argb ushr 16) and 0xFFL).toFloat() / 255f,
+            ((argb ushr 8) and 0xFFL).toFloat() / 255f,
+            (argb and 0xFFL).toFloat() / 255f,
+        )
         context.bindTargetAndDraw()
     }
 

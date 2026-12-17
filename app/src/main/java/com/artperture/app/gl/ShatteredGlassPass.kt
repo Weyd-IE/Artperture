@@ -23,8 +23,8 @@ class ShatteredGlassPass(context: Context) : RenderPass<ShatteredGlassConfig> {
     ): Int {
         if (isFirstPass || !config.enabled || config.opacity <= 0.001f) return 0
         val maxDim = maxOf(fullWidth, fullHeight).toFloat()
-        val factor = if (config.mode == ShatteredGlassMode.RADIAL && config.gapSpread > 0.001f) 0.055f else 0.025f
-        return ceil(factor * config.shiftStrength * maxDim).toInt().coerceIn(0, 64)
+        val factor = if (config.mode == ShatteredGlassMode.RADIAL && config.gapSpread > 0.001f) 0.085f else 0.060f
+        return ceil(factor * maxOf(config.shiftStrength, config.depthRefraction * 0.5f) * maxDim).toInt().coerceIn(0, 96)
     }
 
     override fun render(context: PassContext, config: ShatteredGlassConfig) {
@@ -64,6 +64,8 @@ class ShatteredGlassPass(context: Context) : RenderPass<ShatteredGlassConfig> {
         program.setFloat("uCrackHighlight", config.crackHighlight)
         program.setFloat("uFragmentVariation", config.fragmentVariation)
         program.setFloat("uDepthRefraction", config.depthRefraction)
+        program.setFloat("uSecondaryFracture", config.secondaryFracture)
+        program.setFloat("uDispersion", config.dispersion)
         program.setFloat("uSeed", config.seed.toFloat())
         program.setVec2("uImpactPoint", impacts.first().x, impacts.first().y)
         program.setInt("uImpactCount", impacts.size)

@@ -24,6 +24,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -261,35 +265,53 @@ fun V2EffectAdjustControls(
         V2Slider("Neon Edges", "${(cfg.neonEdgeStrength * 100).roundToInt()}%", cfg.neonEdgeStrength, 0f..1f) { v ->
             onMutate { if (it is CyberpsychosisConfig) it.copy(neonEdgeStrength = v) else it }
         }
-        V2Slider("Glitch Split", "${(cfg.glitchSplit * 100).roundToInt()}%", cfg.glitchSplit, 0f..1f) { v ->
-            onMutate { if (it is CyberpsychosisConfig) it.copy(glitchSplit = v) else it }
-        }
         V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
             onMutate { if (it is CyberpsychosisConfig) it.copy(opacity = v) else it }
         }
     }
 
     effects.filterIsInstance<SpatialSlashConfig>().firstOrNull()?.let { cfg ->
+        var showAdvancedSlash by remember { mutableStateOf(false) }
+        V2ColorSwatchRow("Slash Color", cfg.seamColorArgb) { c ->
+            onMutate { if (it is SpatialSlashConfig) it.copy(seamColorArgb = c) else it }
+        }
+        V2Slider("Tear Opening", "${(cfg.tearOpen * 100).roundToInt()}%", cfg.tearOpen, 0f..1f) { v ->
+            onMutate { if (it is SpatialSlashConfig) it.copy(tearOpen = v) else it }
+        }
         V2Slider("Cleave Offset", "${(cfg.offsetAmount * 100).roundToInt()}%", cfg.offsetAmount, 0f..1f) { v ->
             onMutate { if (it is SpatialSlashConfig) it.copy(offsetAmount = v) else it }
         }
         V2Slider("Fracture Seam", "${(cfg.seamWidth * 100).roundToInt()}%", cfg.seamWidth, 0f..1f) { v ->
             onMutate { if (it is SpatialSlashConfig) it.copy(seamWidth = v) else it }
         }
-        V2Slider("Chromatic Fringe", "${(cfg.chromaticFringe * 100).roundToInt()}%", cfg.chromaticFringe, 0f..1f) { v ->
-            onMutate { if (it is SpatialSlashConfig) it.copy(chromaticFringe = v) else it }
-        }
         V2Slider("Seam Glow", "${(cfg.glowIntensity * 100).roundToInt()}%", cfg.glowIntensity, 0f..1f) { v ->
             onMutate { if (it is SpatialSlashConfig) it.copy(glowIntensity = v) else it }
+        }
+        TextButton(onClick = { showAdvancedSlash = !showAdvancedSlash }) {
+            Text(
+                text = if (showAdvancedSlash) "Hide Advanced" else "Advanced Controls",
+                color = ArtpertureColors.AccentAmber,
+            )
+        }
+        if (showAdvancedSlash) {
+            V2Slider("Edge Irregularity", "${(cfg.edgeIrregularity * 100).roundToInt()}%", cfg.edgeIrregularity, 0f..1f) { v ->
+                onMutate { if (it is SpatialSlashConfig) it.copy(edgeIrregularity = v) else it }
+            }
+            V2Slider("Void Depth", "${(cfg.voidDepth * 100).roundToInt()}%", cfg.voidDepth, 0f..1f) { v ->
+                onMutate { if (it is SpatialSlashConfig) it.copy(voidDepth = v) else it }
+            }
+            V2Slider("Chromatic Fringe", "${(cfg.chromaticFringe * 100).roundToInt()}%", cfg.chromaticFringe, 0f..1f) { v ->
+                onMutate { if (it is SpatialSlashConfig) it.copy(chromaticFringe = v) else it }
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is SpatialSlashConfig) it.copy(opacity = v) else it }
+            }
         }
         Text(
             text = "Drag slash endpoints • Tap canvas to add (up to 4) • Double-tap endpoint to remove",
             style = MaterialTheme.typography.bodySmall,
             color = ArtpertureColors.TextSecondary,
         )
-        V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
-            onMutate { if (it is SpatialSlashConfig) it.copy(opacity = v) else it }
-        }
     }
 
     effects.filterIsInstance<SingularityConfig>().firstOrNull()?.let { cfg ->

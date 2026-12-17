@@ -717,8 +717,8 @@ private fun AdjustTabContent(
                     callbacks.onUpdateActiveEffect { if (it is ShatteredGlassConfig) it.copy(impactRadius = v) else it }
                 }
                 LabeledSlider(
-                    label = "Gap & Breakaway",
-                    valueText = if (cfg.gapSpread <= 0.005f) "Off" else "${(cfg.gapSpread * 100).roundToInt()}%",
+                    label = "Fragment Separation",
+                    valueText = if (cfg.gapSpread <= 0.005f) "Sealed" else "${(cfg.gapSpread * 100).roundToInt()}%",
                     value = cfg.gapSpread,
                     valueRange = 0f..1f,
                 ) { v ->
@@ -747,40 +747,40 @@ private fun AdjustTabContent(
                     color = ArtpertureColors.TextSecondary,
                 )
             }
-            LabeledSlider("Shard Density", "${cfg.shardDensity.roundToInt()}", cfg.shardDensity, 4f..26f) {
+            LabeledSlider("Fracture Density", "${cfg.shardDensity.roundToInt()}", cfg.shardDensity, 4f..26f) {
                 callbacks.onUpdateShatteredGlass(null, it, null, null, null, null, null)
             }
-            LabeledSlider("Refraction Shift", "${(cfg.shiftStrength * 100).roundToInt()}%", cfg.shiftStrength, 0f..1f) {
+            LabeledSlider("Refraction & Shift", "${(cfg.shiftStrength * 100).roundToInt()}%", cfg.shiftStrength, 0f..1f) {
                 callbacks.onUpdateShatteredGlass(null, null, it, null, null, null, null)
             }
-            LabeledSlider("Crack Highlight", "${(cfg.crackHighlight * 100).roundToInt()}%", cfg.crackHighlight, 0f..1f) {
+            LabeledSlider("Fragment Depth", "${(cfg.depthRefraction * 100).roundToInt()}%", cfg.depthRefraction, 0f..1f) {
+                callbacks.onUpdateShatteredGlass(null, null, null, null, null, it, null)
+            }
+            LabeledSlider("Edge Reflections", "${(cfg.crackHighlight * 100).roundToInt()}%", cfg.crackHighlight, 0f..1f) {
                 callbacks.onUpdateShatteredGlass(null, null, null, it, null, null, null)
             }
             AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
             if (showAdvanced) {
-                LabeledSlider("Fragment Variation", "${(cfg.fragmentVariation * 100).roundToInt()}%", cfg.fragmentVariation, 0f..1f) {
+                LabeledSlider("Size Variation", "${(cfg.fragmentVariation * 100).roundToInt()}%", cfg.fragmentVariation, 0f..1f) {
                     callbacks.onUpdateShatteredGlass(null, null, null, null, it, null, null)
                 }
-                LabeledSlider("Depth & Bevel", "${(cfg.depthRefraction * 100).roundToInt()}%", cfg.depthRefraction, 0f..1f) {
-                    callbacks.onUpdateShatteredGlass(null, null, null, null, null, it, null)
-                }
-                if (cfg.mode == ShatteredGlassMode.FLAT) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Pattern Seed: ${cfg.seed}", style = MaterialTheme.typography.bodySmall, color = ArtpertureColors.TextSecondary)
-                        IconButton(onClick = callbacks.onRandomizeShatterSeed) {
-                            Icon(Icons.Default.Casino, contentDescription = "Randomize shatter pattern", tint = ArtpertureColors.AccentAmber)
-                        }
+                if (cfg.mode == ShatteredGlassMode.RADIAL) {
+                    LabeledSlider("Secondary Cracks", "${(cfg.secondaryFracture * 100).roundToInt()}%", cfg.secondaryFracture, 0f..1f) { v ->
+                        callbacks.onUpdateActiveEffect { if (it is ShatteredGlassConfig) it.copy(secondaryFracture = v) else it }
                     }
-                } else {
-                    Text(
-                        text = "Drag crimson crosshair on preview to move impact center",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ArtpertureColors.TextSecondary,
-                    )
+                }
+                LabeledSlider("Prism Dispersion", "${(cfg.dispersion * 100).roundToInt()}%", cfg.dispersion, 0f..1f) { v ->
+                    callbacks.onUpdateActiveEffect { if (it is ShatteredGlassConfig) it.copy(dispersion = v) else it }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Pattern Seed: ${cfg.seed}", style = MaterialTheme.typography.bodySmall, color = ArtpertureColors.TextSecondary)
+                    IconButton(onClick = callbacks.onRandomizeShatterSeed) {
+                        Icon(Icons.Default.Casino, contentDescription = "Randomize shatter pattern", tint = ArtpertureColors.AccentAmber)
+                    }
                 }
                 OpacitySlider(cfg.opacity) { callbacks.onUpdateShatteredGlass(null, null, null, null, null, null, it) }
             }

@@ -12,7 +12,6 @@ uniform int uEchoCount;          // 2..6
 uniform float uSpread;           // 0.02 .. 0.18
 uniform float uWarpAmount;       // 0 .. 1
 uniform float uNeonEdgeStrength; // 0 .. 1
-uniform float uGlitchSplit;      // 0 .. 1
 uniform int uPalette;            // 0 = LUCY_NEON, 1 = CHROME_RED, 2 = ORIGINAL_GHOST
 
 in vec2 vGlobalUv;
@@ -68,13 +67,7 @@ void main() {
     float spread = clamp(uSpread, 0.01, 0.22);
     float warpAmt = clamp(uWarpAmount, 0.0, 1.0);
     float edgeAmt = clamp(uNeonEdgeStrength, 0.0, 1.0);
-    float glitch = clamp(uGlitchSplit, 0.0, 1.0);
     vec2 texel = 1.6 / max(uResolution, vec2(1.0));
-
-    // Subtle horizontal scan-band glitch offset
-    float band = floor(vGlobalUv.y * 42.0);
-    float bandHash = fract(sin(band * 127.1) * 43758.5453) - 0.5;
-    float bandJitter = bandHash * 0.018 * glitch * step(0.65, abs(bandHash * 2.0));
 
     vec3 accum = origColor;
     float totalWeight = 1.0;
@@ -86,7 +79,7 @@ void main() {
         float waveY = sin(vGlobalUv.x * 11.0 + frac * 3.14) * 0.014 * warpAmt;
         float waveX = cos(vGlobalUv.y * 9.0 + frac * 2.6) * 0.016 * warpAmt;
 
-        vec2 off = vec2(frac * spread + waveX + bandJitter * frac, waveY - abs(frac) * spread * 0.16);
+        vec2 off = vec2(frac * spread + waveX, waveY - abs(frac) * spread * 0.16);
         vec2 sUv = clamp(vGlobalUv + off, 0.0, 1.0);
         float m = texture(uMaskTex, sUv).r;
         if (m <= 0.03) continue;
