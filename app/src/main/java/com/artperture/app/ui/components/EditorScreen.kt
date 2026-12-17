@@ -71,6 +71,7 @@ fun EditorScreen(
     onPaintMaskSegment: (Float, Float, Float, Float) -> Unit,
     onAddPolygonPoint: (Float, Float) -> Unit,
     onApplyPolygon: () -> Unit,
+    canvasExtraCallbacks: CanvasExtraCallbacks,
     onConfirmReplaceShare: () -> Unit,
     onDismissReplaceShare: () -> Unit,
     onDownloadUpdate: (String) -> Unit,
@@ -208,6 +209,7 @@ fun EditorScreen(
                 ) {
                     PreviewCanvasView(
                         bitmap = state.previewBitmap,
+                        secondaryBitmap = state.shatterBackdropBitmap,
                         maskData = state.maskData,
                         overlayMaskData = state.overlayMaskData,
                         layerMapData = state.layerMapData,
@@ -236,6 +238,7 @@ fun EditorScreen(
                         onPaintMaskSegment = onPaintMaskSegment,
                         onAddPolygonPoint = onAddPolygonPoint,
                         onApplyPolygon = onApplyPolygon,
+                        extraCallbacks = canvasExtraCallbacks,
                     )
                     if (state.isLoadingImage) {
                         CircularProgressIndicator(color = ArtpertureColors.AccentAmber)

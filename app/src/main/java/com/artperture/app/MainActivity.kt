@@ -19,6 +19,7 @@ import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.ui.EditorViewModel
 import com.artperture.app.ui.MaskEditTarget
+import com.artperture.app.ui.components.CanvasExtraCallbacks
 import com.artperture.app.ui.components.EditorScreen
 import com.artperture.app.ui.components.WorkspaceCallbacks
 import com.artperture.app.ui.theme.ArtpertureTheme
@@ -47,6 +48,14 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.onCustomLutPicked(uri)
+        }
+    }
+
+    private val shatterBackdropLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.loadShatterBackdrop(uri)
         }
     }
 
@@ -81,6 +90,9 @@ class MainActivity : ComponentActivity() {
                         onSavePreset = viewModel::saveCurrentAsPreset,
                         onDeleteUserPreset = viewModel::deleteUserPreset,
                         onPickCustomLut = { customLutLauncher.launch(arrayOf("*/*")) },
+                        onPickShatterBackdrop = { shatterBackdropLauncher.launch("image/*") },
+                        onClearShatterBackdrop = viewModel::clearShatterBackdrop,
+                        onUpdateActiveEffect = viewModel::updateActiveEffect,
                         onRandomizeSwirlSeed = viewModel::randomizeSwirlSeed,
                         onRandomizeShatterSeed = viewModel::randomizeShatteredSeed,
                         onRandomizeBlockySeed = viewModel::randomizeBlockySeed,
@@ -210,6 +222,25 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                val canvasExtraCallbacks = remember(viewModel) {
+                    CanvasExtraCallbacks(
+                        onMovePolygonPoint = viewModel::movePolygonPoint,
+                        onRemovePolygonPoint = viewModel::removePolygonPoint,
+                        onMoveClothControlPoint = viewModel::moveClothWarpControlPoint,
+                        onAddShatterImpact = viewModel::addShatterImpact,
+                        onMoveShatterImpact = viewModel::moveShatterImpact,
+                        onRemoveShatterImpact = viewModel::removeShatterImpact,
+                        onMoveSandevistanPoint = viewModel::moveSandevistanPoint,
+                        onAddSlashLine = viewModel::addSlashLine,
+                        onMoveSlashEndpoint = viewModel::moveSlashEndpoint,
+                        onRemoveSlashLine = viewModel::removeSlashLine,
+                        onAddSingularityAnchor = viewModel::addSingularityAnchor,
+                        onMoveSingularityAnchor = viewModel::moveSingularityAnchor,
+                        onRemoveSingularityAnchor = viewModel::removeSingularityAnchor,
+                        onMoveCenterHandle = viewModel::moveCenterHandle,
+                    )
+                }
+
                 EditorScreen(
                     state = state,
                     workspaceCallbacks = workspaceCallbacks,
@@ -242,6 +273,7 @@ class MainActivity : ComponentActivity() {
                     onPaintMaskSegment = viewModel::paintMaskSegment,
                     onAddPolygonPoint = viewModel::addPolygonPoint,
                     onApplyPolygon = viewModel::applyPolygonSelection,
+                    canvasExtraCallbacks = canvasExtraCallbacks,
                     onConfirmReplaceShare = viewModel::confirmReplaceWithSharedPhoto,
                     onDismissReplaceShare = viewModel::dismissIncomingSharePrompt,
                     onDownloadUpdate = { url ->

@@ -28,6 +28,7 @@ class TiledEglExporter(private val context: Context) {
         effects: List<EffectConfig>,
         maskData: MaskData? = null,
         layerMapData: MaskData? = null,
+        secondaryBitmap: Bitmap? = null,
         appliedStages: List<AppliedFilterStage> = emptyList(),
         onTileProgress: (tileIndex: Int, totalTiles: Int) -> Unit,
     ): Bitmap {
@@ -54,6 +55,7 @@ class TiledEglExporter(private val context: Context) {
                 val offset = chunkIndex * tilesPerChunk
                 currentInput = renderChunkTiled(
                     sourceBitmap = currentInput,
+                    secondaryBitmap = secondaryBitmap,
                     chunkStages = chunk,
                 ) { localTile ->
                     onTileProgress(offset + localTile, totalTilesAll)
@@ -70,6 +72,7 @@ class TiledEglExporter(private val context: Context) {
 
     private fun renderChunkTiled(
         sourceBitmap: Bitmap,
+        secondaryBitmap: Bitmap?,
         chunkStages: List<AppliedFilterStage>,
         onLocalTileDone: (tileIndex: Int) -> Unit,
     ): Bitmap {
@@ -78,6 +81,7 @@ class TiledEglExporter(private val context: Context) {
 
         val eglState = createHeadlessEglContext()
         var sourceTexId = 0
+        var secondaryTexId = 0
         val uploadedStageTextures = mutableListOf<Int>()
         var pipeline: ArtPipelineRenderer? = null
         val outputPool = FboScratchPool()
@@ -89,6 +93,11 @@ class TiledEglExporter(private val context: Context) {
             }
 
             sourceTexId = GlTextureUtils.uploadBitmapTexture(sourceBitmap)
+            secondaryTexId = if (secondaryBitmap != null && !secondaryBitmap.isRecycled) {
+                GlTextureUtils.uploadBitmapTexture(secondaryBitmap)
+            } else {
+                0
+            }
             val renderStages = chunkStages.map { st ->
                 val mTex = st.maskData?.takeIf { it.alpha.isNotEmpty() }?.let {
                     GlTextureUtils.uploadMaskR8Texture(it).also { id -> uploadedStageTextures.add(id) }
@@ -96,7 +105,12 @@ class TiledEglExporter(private val context: Context) {
                 val lTex = st.layerMapData?.takeIf { it.alpha.isNotEmpty() }?.let {
                     GlTextureUtils.uploadMaskR8Texture(it).also { id -> uploadedStageTextures.add(id) }
                 } ?: 0
-                RenderStage(effects = st.effects, maskTexId = mTex, layerMapTexId = lTex)
+                RenderStage(
+                    effects = st.effects,
+                    maskTexId = mTex,
+                    layerMapTexId = lTex,
+                    secondaryTexId = secondaryTexId,
+                )
             }
 
             // Recycle input bitmap right after GL upload so output bitmap never doubles peak heap.
@@ -205,6 +219,7 @@ class TiledEglExporter(private val context: Context) {
             pipeline?.release()
             uploadedStageTextures.forEach { GlTextureUtils.deleteTexture(it) }
             GlTextureUtils.deleteTexture(sourceTexId)
+            GlTextureUtils.deleteTexture(secondaryTexId)
             destroyHeadlessEglContext(eglState)
         }
     }

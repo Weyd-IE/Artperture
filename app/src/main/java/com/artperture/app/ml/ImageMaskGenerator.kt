@@ -7,12 +7,14 @@ import com.artperture.app.domain.MaskProcessor
 import com.artperture.app.domain.PaperCutLayerBuilder
 import com.artperture.app.model.MaskData
 import com.artperture.app.model.MaskMode
-import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
+import com.google.mediapipe.framework.image.ByteBufferImageBuilder
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
+import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -52,14 +54,24 @@ class ImageMaskGenerator(private val context: Context) {
     private var cache: CachedMasks? = null
     private var paperCutCache: CachedPaperCut? = null
 
-    @Synchronized
     fun getMaskDimensions(sourceBitmap: Bitmap): Pair<Int, Int> {
-        val cached = ensureCached(sourceBitmap)
-        return cached.width to cached.height
+        val longEdge = maxOf(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
+        val scale = (MASK_MAX_LONG_EDGE.toFloat() / longEdge.toFloat()).coerceAtMost(1f)
+        val w = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(16)
+        val h = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(16)
+        return w to h
     }
 
     @Synchronized
     fun getRawPresetMask(sourceBitmap: Bitmap, mode: MaskMode): FloatArray {
+        if (mode == MaskMode.FULL_IMAGE) {
+            val (w, h) = getMaskDimensions(sourceBitmap)
+            return FloatArray(w * h) { 1f }
+        }
+        if (mode == MaskMode.CUSTOM) {
+            val (w, h) = getMaskDimensions(sourceBitmap)
+            return FloatArray(w * h)
+        }
         val cached = ensureCached(sourceBitmap)
         val total = cached.width * cached.height
         return when (mode) {
@@ -191,8 +203,8 @@ class ImageMaskGenerator(private val context: Context) {
         val argb = IntArray(w * h)
         scaled.getPixels(argb, 0, w, 0, 0, w, h)
 
-        val selfieSubj = runSubjectInference(getOrCreateSelfieSegmenter(), scaled, w, h)
-        val deeplabSubj = runSubjectInference(getOrCreateDeeplabSegmenter(), scaled, w, h)
+        val selfieSubj = runSubjectInference(getOrCreateSelfieSegmenter(), argb, w, h)
+        val deeplabSubj = runSubjectInference(getOrCreateDeeplabSegmenter(), argb, w, h)
 
         val total = w * h
         val mlSubject = FloatArray(total) { i ->
@@ -230,13 +242,22 @@ class ImageMaskGenerator(private val context: Context) {
 
     private fun runSubjectInference(
         segmenter: ImageSegmenter?,
-        bitmap: Bitmap,
+        argbPixels: IntArray,
         w: Int,
         h: Int,
     ): FloatArray? {
-        if (segmenter == null) return null
+        if (segmenter == null || released || w <= 0 || h <= 0 || argbPixels.size < w * h) return null
         return runCatching {
-            val mpImage = BitmapImageBuilder(bitmap).build()
+            val rgbaBuffer = ByteBuffer.allocateDirect(w * h * 4)
+            for (i in 0 until w * h) {
+                val px = argbPixels[i]
+                rgbaBuffer.put(((px ushr 16) and 0xFF).toByte())
+                rgbaBuffer.put(((px ushr 8) and 0xFF).toByte())
+                rgbaBuffer.put((px and 0xFF).toByte())
+                rgbaBuffer.put(((px ushr 24) and 0xFF).toByte())
+            }
+            rgbaBuffer.rewind()
+            val mpImage = ByteBufferImageBuilder(rgbaBuffer, w, h, MPImage.IMAGE_FORMAT_RGBA).build()
             try {
                 val result = segmenter.segment(mpImage)
                 val confMasks = result.confidenceMasks().orElse(emptyList())
@@ -323,6 +344,7 @@ class ImageMaskGenerator(private val context: Context) {
         return runCatching {
             val baseOptions = BaseOptions.builder()
                 .setModelAssetPath(assetPath)
+                .setDelegate(Delegate.CPU)
                 .build()
             val options = ImageSegmenter.ImageSegmenterOptions.builder()
                 .setBaseOptions(baseOptions)

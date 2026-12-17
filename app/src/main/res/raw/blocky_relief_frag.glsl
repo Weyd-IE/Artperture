@@ -9,6 +9,7 @@ uniform float uOpacity;
 uniform int uUseLocalSource;
 
 uniform int uHeightMode;      // 0 = LUMINANCE_RELIEF, 1 = RANDOM_TILES
+uniform int uLegoStuds;       // 0 = Voxel Cubes, 1 = LEGO Studs (2x2 big / 1x1 small)
 uniform float uGridDensity;   // 6.0 .. 38.0
 uniform float uElevation;     // 0.0 .. 1.0
 uniform float uShadowDepth;   // 0.0 .. 1.0
@@ -209,6 +210,32 @@ void main() {
         float pxG = max(length(aspectScale * density / max(uResolution, vec2(1.0))), 0.015);
         float rim = (1.0 - smoothstep(pxG * 0.4, pxG * 1.6, minEdge)) * edgeAmt;
         faceLight *= (1.0 - rim * 0.16);
+
+        // LEGO mode: raised cylindrical studs on top faces (4 studs on big cubes, 1 on small cubes)
+        if (uLegoStuds == 1) {
+            float studGrid = (density <= 18.0) ? 2.0 : 1.0;
+            vec2 studUv = fract(localFp * studGrid) - 0.5;
+            float studR = (studGrid > 1.5) ? 0.30 : 0.32;
+            float dStud = length(studUv);
+
+            // Directional micro-shadow cast by the raised cylindrical stud onto the brick top
+            vec2 shUv = studUv + sunDir.xy * 0.15;
+            float dSh = length(shUv);
+            float studShadow = (1.0 - smoothstep(studR * 0.85, studR * 1.18, dSh)) * step(studR * 0.92, dStud);
+            faceLight *= (1.0 - studShadow * shadowAmt * 0.48);
+
+            // Cylindrical stud rim + raised top cap shading
+            float studMask = 1.0 - smoothstep(studR - pxG * studGrid * 0.9, studR + pxG * studGrid * 0.5, dStud);
+            if (studMask > 0.001) {
+                vec2 radDir = (dStud > 1e-4) ? (studUv / dStud) : vec2(0.0, 1.0);
+                float cylLit = dot(radDir, sunDir.xy);
+                float sideWall = smoothstep(studR * 0.68, studR * 0.98, dStud);
+                float capBoost = mix(1.07, 0.84 + 0.34 * cylLit, sideWall);
+                float specHighlight = pow(max(dot(radDir, normalize(sunDir.xy + vec2(0.0, 0.25))), 0.0), 6.0)
+                    * smoothstep(studR * 0.55, studR * 0.85, dStud) * (1.0 - smoothstep(studR * 0.85, studR, dStud));
+                faceLight = mix(faceLight, faceLight * capBoost + specHighlight * 0.28, studMask);
+            }
+        }
     } else {
         // Vertical extruded 3D side wall: distinct shading per face + depth darkening into crevices
         float sideBase = (abs(hitNormal.x) > 0.5) ? 0.66 : 0.52;

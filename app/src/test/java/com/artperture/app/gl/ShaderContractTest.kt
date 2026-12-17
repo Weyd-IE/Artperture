@@ -31,7 +31,7 @@ class ShaderContractTest {
             .listFiles { f -> f.isFile && f.name.endsWith("_frag.glsl") }
             ?.map { it.name }
             .orEmpty()
-        assertEquals(19, fragFiles.size)
+        assertEquals(34, fragFiles.size)
 
         val requiredTokens = listOf(
             "#version 300 es",
@@ -75,16 +75,31 @@ class ShaderContractTest {
             "papercut_smooth_frag.glsl" to listOf("uSmoothness"),
             "papercut_shadowbox_frag.glsl" to listOf("uSmoothTex", "uLayerMapTex", "uHasLayerMap", "uPalette", "uFrameMode", "uLayerCount", "uShadowDepth", "uLayerSpacing", "uLightAngleRad", "uPaperGrain"),
             "cubism_frag.glsl" to listOf("uMode", "uPalette", "uFacetSize", "uFractureShift", "uAngleJitter", "uEdgeInk", "uPlaneShading", "uBrushTexture"),
-            "cloth_warp_frag.glsl" to listOf("uMode", "uLayerOrder", "uPointCount", "uClothPoints", "uClothScales", "uPullStrength", "uClothRadius", "uFoldCount", "uFoldSheen", "uRefraction", "uRadialTwist"),
-            "blocky_relief_frag.glsl" to listOf("uHeightMode", "uGridDensity", "uElevation", "uShadowDepth", "uBevelStrength", "uHeightJitter", "uLightAngleRad", "uSeed"),
+            "cloth_warp_frag.glsl" to listOf("uMode", "uLayerOrder", "uPointCount", "uClothPoints", "uClothScales", "uClothCtrl", "uClothCtrl2", "uPullStrength", "uClothRadius", "uFoldCount", "uFoldSheen", "uRefraction", "uRadialTwist"),
+            "blocky_relief_frag.glsl" to listOf("uHeightMode", "uLegoStuds", "uGridDensity", "uElevation", "uShadowDepth", "uBevelStrength", "uHeightJitter", "uLightAngleRad", "uSeed"),
             "manga_frag.glsl" to listOf("uColorMode", "uInkWeight", "uScreentoneDensity", "uShadowDepth", "uSpeedLines", "uFocusPoint"),
             "mask_overlay_frag.glsl" to listOf("uOverlayColor", "uOverlayAlpha"),
             "fauvism_planes_frag.glsl" to listOf("uSimplification", "uBrushScale"),
             "fauvism_frag.glsl" to listOf("uPlanesTex", "uBrushScale", "uContourStrength", "uCanvasTexture", "uColorWildness", "uHueShiftRad"),
             "pointillism_frag.glsl" to listOf("uDotSize", "uDensity", "uColorSeparation", "uCanvasTooth"),
-            "shattered_glass_frag.glsl" to listOf("uMode", "uShardDensity", "uShiftStrength", "uCrackHighlight", "uFragmentVariation", "uDepthRefraction", "uSeed", "uImpactPoint"),
+            "shattered_glass_frag.glsl" to listOf("uMode", "uShardDensity", "uShiftStrength", "uCrackHighlight", "uFragmentVariation", "uDepthRefraction", "uSeed", "uImpactPoint", "uImpactCount", "uImpactPoints", "uImpactRadius", "uGapSpread", "uBackdropColor", "uHasBackdropTex", "uSecondaryTex"),
             "stained_glass_frag.glsl" to listOf("uCellSize", "uGroutWidth", "uGlassLuminance", "uJitter"),
             "lut_grade_frag.glsl" to listOf("sampler3D uLutTex", "uLutSize", "uIntensity"),
+            "sandevistan_frag.glsl" to listOf("uP0", "uP1", "uP2", "uCurveCount", "uCurvePoints", "uTrailCount", "uFadeStrength", "uOutlineGlow", "uLayerOrder", "uColorStart", "uColorMid", "uColorEnd"),
+            "cyberpsychosis_frag.glsl" to listOf("uEchoCount", "uSpread", "uWarpAmount", "uNeonEdgeStrength", "uGlitchSplit", "uPalette"),
+            "spatial_slash_frag.glsl" to listOf("uSlashCount", "uSlashes", "uOffsetAmount", "uSeamWidth", "uChromaticFringe", "uGlowIntensity"),
+            "singularity_frag.glsl" to listOf("uAnchorCount", "uAnchors", "uPullStrength", "uTwistStrength", "uEventHorizon", "uEinsteinRing", "uChromaticFringe"),
+            "portal_ripple_frag.glsl" to listOf("uShapeMode", "uRippleMode", "uCenter", "uFrameSize", "uRippleFrequency", "uWarpStrength", "uRefraction", "uEdgeRimGlow", "uInvertPortal"),
+            "mirror_dimension_frag.glsl" to listOf("uMode", "uLayerOrder", "uCenter", "uFoldCount", "uCellDensity", "uTiltAmount", "uRefraction", "uBevelHighlight", "uSeed"),
+            "impact_frames_frag.glsl" to listOf("uStyle", "uThreshold", "uInvertHighlights", "uSpeedLines", "uLineDensity", "uFocusPoint", "uInkColor", "uPaperColor", "uAccentColor"),
+            "jojo_style_frag.glsl" to listOf("uPalette", "uInkWeight", "uHatchDensity", "uContrastBoost", "uColorBands"),
+            "cel_anime_90s_frag.glsl" to listOf("uCelBands", "uInkSoftness", "uHalationGlow", "uFilmGrain", "uChromaFringe"),
+            "mob_aura_frag.glsl" to listOf("uAuraThickness", "uAuraJitter", "uPrismaticAura", "uSketchDarkness", "uContourThreshold"),
+            "phantom_thief_frag.glsl" to listOf("uShadowCut", "uHighlightCut", "uHalftoneScale", "uAccentColor", "uInkEdge"),
+            "ps1_retro_frag.glsl" to listOf("uPixelResolution", "uColorBits", "uDitherStrength", "uFogDensity", "uDesaturation"),
+            "cel_comic_frag.glsl" to listOf("uInkWeight", "uColorBands", "uHatchShadows", "uSaturationPreserve"),
+            "spiderverse_frag.glsl" to listOf("uCmykOffset", "uBenDayScale", "uShadowHatch", "uInkOutline"),
+            "arcane_paint_frag.glsl" to listOf("uTensorTex", "uBrushRadius", "uEdgeCrispness", "uCanvasGrain", "uRimLight", "uTealOrangeGrade"),
         )
         checks.forEach { (file, uniforms) ->
             val src = readShader(file)

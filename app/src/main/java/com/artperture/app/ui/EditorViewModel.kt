@@ -22,6 +22,7 @@ import com.artperture.app.io.UpdateChecker
 import com.artperture.app.io.UserPresetRepository
 import com.artperture.app.ml.ImageMaskGenerator
 import com.artperture.app.model.AppliedFilterStage
+import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
 import com.artperture.app.model.BlockHeightMode
 import com.artperture.app.model.BlockyReliefConfig
@@ -34,9 +35,13 @@ import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.CubismConfig
 import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
+import com.artperture.app.model.CurvePoint
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.JoJoPalette
+import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.JpegQuality
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
@@ -45,13 +50,21 @@ import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskMode
 import com.artperture.app.model.MaskOverlayColor
+import com.artperture.app.model.MirrorDimensionConfig
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PaperCutFrame
 import com.artperture.app.model.PaperCutLayer
 import com.artperture.app.model.PaperCutPalette
 import com.artperture.app.model.PointillismConfig
+import com.artperture.app.model.PortalRippleConfig
+import com.artperture.app.model.SandevistanConfig
+import com.artperture.app.model.ShatterImpactPoint
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.model.ShatteredGlassMode
+import com.artperture.app.model.SingularityAnchor
+import com.artperture.app.model.SingularityConfig
+import com.artperture.app.model.SlashLine
+import com.artperture.app.model.SpatialSlashConfig
 import com.artperture.app.model.StainedGlassConfig
 import com.artperture.app.model.SwirlAnchor
 import com.artperture.app.model.VortexSwirlConfig
@@ -269,27 +282,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectPreset(preset: ArtPreset) {
         synchronized(maskBufferLock) {
-            effectMaskBuffer = null
-            effectMaskSeedBitmap = null
             paperMaskLastCount = -1
-            undoStack.clear()
         }
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val leavingPaperEdit = state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER &&
+                preset.styleId != PresetCatalog.STYLE_PAPER_CUT_3D
+            state.copy(
                 activeStyleId = preset.styleId,
                 activePresetId = preset.id,
                 effects = preset.effects,
                 selectedClothPointIndex = 0,
-                maskConfig = preset.mask,
-                maskTool = MaskTool.NONE,
-                maskEditTarget = MaskEditTarget.EFFECT_MASK,
-                overlayMaskData = null,
-                polygonPoints = emptyList(),
-                canUndoMask = false,
+                maskTool = if (leavingPaperEdit) MaskTool.NONE else state.maskTool,
+                maskEditTarget = if (leavingPaperEdit) MaskEditTarget.EFFECT_MASK else state.maskEditTarget,
+                overlayMaskData = if (leavingPaperEdit) null else state.overlayMaskData,
+                polygonPoints = if (leavingPaperEdit) emptyList() else state.polygonPoints,
                 hasUnsavedEdits = true,
             )
         }
-        recomputeMask(autoPlaceSwirls = false)
         recomputePaperCutLayerMap()
     }
 
@@ -423,6 +432,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     is ConstructivismConfig -> eff.copy(colorMode = ConstructivismColorMode.PHOTO_STRONGEST)
                     is CubismConfig -> eff.copy(palette = CubismPalette.PHOTO_SYNTHETIC)
                     is MangaConfig -> eff.copy(colorMode = MangaColorMode.COLOR_MANGA)
+                    is JoJoStyleConfig -> eff.copy(palette = JoJoPalette.ORIGINAL)
+                    is ArcanePaintConfig -> eff.copy(tealOrangeGrade = 0f)
                     else -> eff
                 }
             }
@@ -685,6 +696,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun addPolygonPoint(x: Float, y: Float) {
         _uiState.update { state ->
             state.copy(polygonPoints = state.polygonPoints + (x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)))
+        }
+    }
+
+    fun movePolygonPoint(index: Int, x: Float, y: Float) {
+        _uiState.update { state ->
+            if (index !in state.polygonPoints.indices) return@update state
+            val updated = state.polygonPoints.toMutableList()
+            updated[index] = x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+            state.copy(polygonPoints = updated)
+        }
+    }
+
+    fun removePolygonPoint(index: Int) {
+        _uiState.update { state ->
+            if (index !in state.polygonPoints.indices) return@update state
+            val updated = state.polygonPoints.toMutableList().apply { removeAt(index) }
+            state.copy(polygonPoints = updated)
         }
     }
 
@@ -1446,6 +1474,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 grabY = gy,
                 pullX = (gx + dirX).coerceIn(0.06f, 0.94f),
                 pullY = (gy + dirY).coerceIn(0.06f, 0.94f),
+                ctrlX = (gx + dirX * 0.5f - dirY * 0.35f).coerceIn(0.06f, 0.94f),
+                ctrlY = (gy + dirY * 0.5f + dirX * 0.35f).coerceIn(0.06f, 0.94f),
             )
             val updated = cfg.points + newPt
             nextIdx = updated.lastIndex
@@ -1464,6 +1494,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 updated[index].copy(grabX = cx, grabY = cy)
             } else {
                 updated[index].copy(pullX = cx, pullY = cy)
+            }
+            cfg.copy(points = updated)
+        }
+        _uiState.update { it.copy(selectedClothPointIndex = index) }
+    }
+
+    fun moveClothWarpControlPoint(index: Int, isSecond: Boolean, x: Float, y: Float) {
+        updateEffect<ClothWarpConfig> { cfg ->
+            if (index !in cfg.points.indices) return@updateEffect cfg
+            val cx = x.coerceIn(0.03f, 0.97f)
+            val cy = y.coerceIn(0.03f, 0.97f)
+            val updated = cfg.points.toMutableList()
+            updated[index] = if (isSecond) {
+                updated[index].copy(ctrl2X = cx, ctrl2Y = cy)
+            } else {
+                updated[index].copy(ctrlX = cx, ctrlY = cy)
             }
             cfg.copy(points = updated)
         }
@@ -1499,6 +1545,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateBlockyReliefParams(
         heightMode: BlockHeightMode? = null,
+        legoStuds: Boolean? = null,
         gridDensity: Float? = null,
         elevation: Float? = null,
         shadowDepth: Float? = null,
@@ -1511,6 +1558,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         updateEffect<BlockyReliefConfig> { cfg ->
             cfg.copy(
                 heightMode = heightMode ?: cfg.heightMode,
+                legoStuds = legoStuds ?: cfg.legoStuds,
                 gridDensity = gridDensity ?: cfg.gridDensity,
                 elevation = elevation ?: cfg.elevation,
                 shadowDepth = shadowDepth ?: cfg.shadowDepth,
@@ -1603,9 +1651,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         seed: Int? = null,
         impactX: Float? = null,
         impactY: Float? = null,
+        gapSpread: Float? = null,
+        backdropColorArgb: Long? = null,
+        useBackdropImage: Boolean? = null,
         opacity: Float? = null,
     ) {
         updateEffect<ShatteredGlassConfig> { cfg ->
+            val updatedImpacts = if (impactX != null || impactY != null) {
+                val base = cfg.impactPoints.ifEmpty { listOf(ShatterImpactPoint(cfg.impactX, cfg.impactY)) }.toMutableList()
+                base[0] = base[0].copy(
+                    x = impactX?.coerceIn(0.05f, 0.95f) ?: base[0].x,
+                    y = impactY?.coerceIn(0.05f, 0.95f) ?: base[0].y,
+                )
+                base
+            } else {
+                cfg.impactPoints
+            }
             cfg.copy(
                 mode = mode ?: cfg.mode,
                 shardDensity = shardDensity ?: cfg.shardDensity,
@@ -1616,8 +1677,175 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 seed = seed ?: cfg.seed,
                 impactX = impactX?.coerceIn(0.05f, 0.95f) ?: cfg.impactX,
                 impactY = impactY?.coerceIn(0.05f, 0.95f) ?: cfg.impactY,
+                impactPoints = updatedImpacts,
+                gapSpread = gapSpread ?: cfg.gapSpread,
+                backdropColorArgb = backdropColorArgb ?: cfg.backdropColorArgb,
+                useBackdropImage = useBackdropImage ?: cfg.useBackdropImage,
                 opacity = opacity ?: cfg.opacity,
             )
+        }
+    }
+
+    fun addShatterImpact(x: Float, y: Float) {
+        updateEffect<ShatteredGlassConfig> { cfg ->
+            val list = cfg.impactPoints.ifEmpty { listOf(ShatterImpactPoint(cfg.impactX, cfg.impactY)) }
+            if (list.size >= ShatteredGlassConfig.MAX_IMPACTS) return@updateEffect cfg
+            cfg.copy(impactPoints = list + ShatterImpactPoint(x.coerceIn(0.05f, 0.95f), y.coerceIn(0.05f, 0.95f), 0.92f))
+        }
+    }
+
+    fun moveShatterImpact(index: Int, x: Float, y: Float) {
+        updateEffect<ShatteredGlassConfig> { cfg ->
+            val list = cfg.impactPoints.ifEmpty { listOf(ShatterImpactPoint(cfg.impactX, cfg.impactY)) }.toMutableList()
+            if (index !in list.indices) return@updateEffect cfg
+            val cx = x.coerceIn(0.04f, 0.96f)
+            val cy = y.coerceIn(0.04f, 0.96f)
+            list[index] = list[index].copy(x = cx, y = cy)
+            cfg.copy(impactX = list.first().x, impactY = list.first().y, impactPoints = list)
+        }
+    }
+
+    fun removeShatterImpact(index: Int) {
+        updateEffect<ShatteredGlassConfig> { cfg ->
+            val list = cfg.impactPoints.toMutableList()
+            if (list.size <= 1 || index !in list.indices) return@updateEffect cfg
+            list.removeAt(index)
+            cfg.copy(impactX = list.first().x, impactY = list.first().y, impactPoints = list)
+        }
+    }
+
+    fun loadShatterBackdrop(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    ImageDecoderHelper.decodeForPreview(appContext, uri, maxLongEdge = 1440).bitmap
+                }.getOrNull()
+            }
+            if (bmp != null) {
+                _uiState.update { state ->
+                    val nextEffects = state.effects.map { eff ->
+                        if (eff is ShatteredGlassConfig) eff.copy(useBackdropImage = true) else eff
+                    }
+                    state.copy(
+                        shatterBackdropUri = uri,
+                        shatterBackdropBitmap = bmp,
+                        effects = nextEffects,
+                        hasUnsavedEdits = true,
+                        snackbarMessage = "Loaded shatter backdrop image",
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "Could not load backdrop image") }
+            }
+        }
+    }
+
+    fun clearShatterBackdrop() {
+        _uiState.update { state ->
+            val nextEffects = state.effects.map { eff ->
+                if (eff is ShatteredGlassConfig) eff.copy(useBackdropImage = false) else eff
+            }
+            state.copy(
+                shatterBackdropUri = null,
+                shatterBackdropBitmap = null,
+                effects = nextEffects,
+                hasUnsavedEdits = true,
+            )
+        }
+    }
+
+    // --- Generic updater & canvas gesture handlers for v2 styles ---
+
+    fun updateActiveEffect(transform: (EffectConfig) -> EffectConfig) {
+        _uiState.update { state ->
+            state.copy(
+                effects = state.effects.map(transform),
+                activePresetId = "custom",
+                hasUnsavedEdits = true,
+            )
+        }
+    }
+
+    fun moveSandevistanPoint(which: Int, x: Float, y: Float) {
+        val cx = x.coerceIn(0.04f, 0.96f)
+        val cy = y.coerceIn(0.04f, 0.96f)
+        updateEffect<SandevistanConfig> { cfg ->
+            val pts = cfg.curvePoints.toMutableList()
+            if (which in pts.indices) {
+                pts[which] = CurvePoint(cx, cy)
+            }
+            cfg.copy(
+                startX = pts.firstOrNull()?.x ?: cfg.startX,
+                startY = pts.firstOrNull()?.y ?: cfg.startY,
+                ctrlX = pts.getOrNull(pts.size / 2)?.x ?: cfg.ctrlX,
+                ctrlY = pts.getOrNull(pts.size / 2)?.y ?: cfg.ctrlY,
+                endX = pts.lastOrNull()?.x ?: cfg.endX,
+                endY = pts.lastOrNull()?.y ?: cfg.endY,
+                curvePoints = pts,
+            )
+        }
+    }
+
+    fun addSlashLine(x: Float, y: Float) {
+        updateEffect<SpatialSlashConfig> { cfg ->
+            if (cfg.slashes.size >= SpatialSlashConfig.MAX_SLASHES) return@updateEffect cfg
+            val cx = x.coerceIn(0.15f, 0.85f)
+            val cy = y.coerceIn(0.15f, 0.85f)
+            cfg.copy(slashes = cfg.slashes + SlashLine((cx - 0.25f).coerceIn(0.05f, 0.95f), (cy + 0.18f).coerceIn(0.05f, 0.95f), (cx + 0.25f).coerceIn(0.05f, 0.95f), (cy - 0.18f).coerceIn(0.05f, 0.95f)))
+        }
+    }
+
+    fun moveSlashEndpoint(slashIndex: Int, isStart: Boolean, x: Float, y: Float) {
+        val cx = x.coerceIn(0.03f, 0.97f)
+        val cy = y.coerceIn(0.03f, 0.97f)
+        updateEffect<SpatialSlashConfig> { cfg ->
+            if (slashIndex !in cfg.slashes.indices) return@updateEffect cfg
+            val list = cfg.slashes.toMutableList()
+            list[slashIndex] = if (isStart) list[slashIndex].copy(x1 = cx, y1 = cy) else list[slashIndex].copy(x2 = cx, y2 = cy)
+            cfg.copy(slashes = list)
+        }
+    }
+
+    fun removeSlashLine(index: Int) {
+        updateEffect<SpatialSlashConfig> { cfg ->
+            if (cfg.slashes.size <= 1 || index !in cfg.slashes.indices) return@updateEffect cfg
+            cfg.copy(slashes = cfg.slashes.toMutableList().apply { removeAt(index) })
+        }
+    }
+
+    fun addSingularityAnchor(x: Float, y: Float) {
+        updateEffect<SingularityConfig> { cfg ->
+            if (cfg.anchors.size >= SingularityConfig.MAX_ANCHORS) return@updateEffect cfg
+            cfg.copy(anchors = cfg.anchors + SingularityAnchor(x.coerceIn(0.05f, 0.95f), y.coerceIn(0.05f, 0.95f)))
+        }
+    }
+
+    fun moveSingularityAnchor(index: Int, x: Float, y: Float) {
+        updateEffect<SingularityConfig> { cfg ->
+            if (index !in cfg.anchors.indices) return@updateEffect cfg
+            val list = cfg.anchors.toMutableList()
+            list[index] = list[index].copy(x = x.coerceIn(0.04f, 0.96f), y = y.coerceIn(0.04f, 0.96f))
+            cfg.copy(anchors = list)
+        }
+    }
+
+    fun removeSingularityAnchor(index: Int) {
+        updateEffect<SingularityConfig> { cfg ->
+            if (cfg.anchors.size <= 1 || index !in cfg.anchors.indices) return@updateEffect cfg
+            cfg.copy(anchors = cfg.anchors.toMutableList().apply { removeAt(index) })
+        }
+    }
+
+    fun moveCenterHandle(x: Float, y: Float) {
+        val cx = x.coerceIn(0.05f, 0.95f)
+        val cy = y.coerceIn(0.05f, 0.95f)
+        updateActiveEffect { eff ->
+            when (eff) {
+                is PortalRippleConfig -> eff.copy(centerX = cx, centerY = cy)
+                is MirrorDimensionConfig -> eff.copy(centerX = cx, centerY = cy)
+                is ImpactFramesConfig -> eff.copy(focusX = cx, focusY = cy)
+                else -> eff
+            }
         }
     }
 
@@ -1766,6 +1994,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     effects = state.effects,
                     maskData = state.maskData,
                     layerMapData = state.layerMapData,
+                    secondaryBackdropUri = state.shatterBackdropUri,
                     appliedStages = state.appliedStages,
                     quality = state.exportQuality,
                 ) { progress ->

@@ -36,6 +36,7 @@ class ExportRepository(
         effects: List<EffectConfig>,
         maskData: MaskData? = null,
         layerMapData: MaskData? = null,
+        secondaryBackdropUri: Uri? = null,
         appliedStages: List<AppliedFilterStage> = emptyList(),
         quality: JpegQuality,
         onProgress: (ExportProgress) -> Unit,
@@ -47,6 +48,15 @@ class ExportRepository(
 
             onProgress(ExportProgress.Preparing)
             val fullResSource = ImageDecoderHelper.decodeForExport(context, sourceUri)
+            val secondaryBackdrop: Bitmap? = secondaryBackdropUri?.let { uri ->
+                runCatching {
+                    ImageDecoderHelper.decodeForPreview(
+                        context = context,
+                        uri = uri,
+                        maxLongEdge = maxOf(fullResSource.width, fullResSource.height).coerceAtMost(2048),
+                    ).bitmap
+                }.getOrNull()
+            }
             var renderedBitmap: Bitmap? = null
             val tempFile = File(context.cacheDir, "${TEMP_PREFIX}${System.nanoTime()}.jpg")
 
@@ -57,6 +67,7 @@ class ExportRepository(
                         effects = effects,
                         maskData = maskData,
                         layerMapData = layerMapData,
+                        secondaryBitmap = secondaryBackdrop,
                         appliedStages = appliedStages,
                     ) { tile, total ->
                         onProgress(ExportProgress.Rendering(tile, total))
@@ -90,6 +101,7 @@ class ExportRepository(
                 docFile.name ?: requestedName
             } finally {
                 if (!fullResSource.isRecycled) fullResSource.recycle()
+                if (secondaryBackdrop != null && !secondaryBackdrop.isRecycled) secondaryBackdrop.recycle()
                 if (renderedBitmap != null && !renderedBitmap!!.isRecycled) renderedBitmap!!.recycle()
                 if (tempFile.exists()) tempFile.delete()
             }

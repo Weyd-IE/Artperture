@@ -16,6 +16,8 @@ class ClothWarpPass(context: Context) : RenderPass<ClothWarpConfig> {
 
     private val pointsBuffer = FloatArray(ClothWarpConfig.MAX_POINTS * 4)
     private val scalesBuffer = FloatArray(ClothWarpConfig.MAX_POINTS * 2)
+    private val ctrlBuffer = FloatArray(ClothWarpConfig.MAX_POINTS * 2)
+    private val ctrl2Buffer = FloatArray(ClothWarpConfig.MAX_POINTS * 2)
 
     override fun requiredHaloPx(
         config: ClothWarpConfig,
@@ -38,11 +40,16 @@ class ClothWarpPass(context: Context) : RenderPass<ClothWarpConfig> {
             pointsBuffer[idx * 4 + 3] = p.pullY
             scalesBuffer[idx * 2] = p.radiusScale
             scalesBuffer[idx * 2 + 1] = p.strengthScale
+            ctrlBuffer[idx * 2] = p.ctrlX
+            ctrlBuffer[idx * 2 + 1] = p.ctrlY
+            ctrl2Buffer[idx * 2] = p.ctrl2X
+            ctrl2Buffer[idx * 2 + 1] = p.ctrl2Y
         }
 
         val modeIdx = when (config.mode) {
             ClothWarpMode.PULL_SWATH -> 0
             ClothWarpMode.RADIAL -> 1
+            ClothWarpMode.BEZIER_CURVE -> 2
         }
         val layerOrderIdx = when (config.layerOrder) {
             ClothWarpLayerOrder.OVER_UNMASKED -> 0
@@ -53,6 +60,8 @@ class ClothWarpPass(context: Context) : RenderPass<ClothWarpConfig> {
         program.setInt("uPointCount", pts.size)
         program.setVec4Array("uClothPoints", pts.size, pointsBuffer)
         program.setVec2Array("uClothScales", pts.size, scalesBuffer)
+        program.setVec2Array("uClothCtrl", pts.size, ctrlBuffer)
+        program.setVec2Array("uClothCtrl2", pts.size, ctrl2Buffer)
         program.setFloat("uPullStrength", config.pullStrength)
         program.setFloat("uClothRadius", config.clothRadius)
         program.setFloat("uFoldCount", config.foldCount)

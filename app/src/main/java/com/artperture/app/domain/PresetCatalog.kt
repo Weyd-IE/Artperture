@@ -1,8 +1,11 @@
 package com.artperture.app.domain
 
+import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
 import com.artperture.app.model.BlockHeightMode
 import com.artperture.app.model.BlockyReliefConfig
+import com.artperture.app.model.CelAnime90sConfig
+import com.artperture.app.model.CelComicConfig
 import com.artperture.app.model.ClothWarpConfig
 import com.artperture.app.model.ClothWarpLayerOrder
 import com.artperture.app.model.ClothWarpMode
@@ -13,24 +16,48 @@ import com.artperture.app.model.ConstructivismMode
 import com.artperture.app.model.CubismConfig
 import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
+import com.artperture.app.model.CyberpsychosisConfig
+import com.artperture.app.model.CyberpsychosisPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.ImpactFrameStyle
+import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.JoJoPalette
+import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
 import com.artperture.app.model.MangaColorMode
 import com.artperture.app.model.MangaConfig
+import com.artperture.app.model.MirrorDimensionConfig
+import com.artperture.app.model.MirrorDimensionMode
+import com.artperture.app.model.MobAuraConfig
 import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PaperCutFrame
 import com.artperture.app.model.PaperCutLayer
 import com.artperture.app.model.PaperCutPalette
+import com.artperture.app.model.PhantomThiefConfig
 import com.artperture.app.model.PointillismConfig
+import com.artperture.app.model.PortalRippleConfig
+import com.artperture.app.model.PortalRippleMode
+import com.artperture.app.model.PortalShapeMode
+import com.artperture.app.model.Ps1RetroConfig
+import com.artperture.app.model.SandevistanConfig
+import com.artperture.app.model.SandevistanGradientPreset
+import com.artperture.app.model.ShatterImpactPoint
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.model.ShatteredGlassMode
+import com.artperture.app.model.SingularityAnchor
+import com.artperture.app.model.SingularityConfig
+import com.artperture.app.model.SlashLine
+import com.artperture.app.model.SpatialSlashConfig
+import com.artperture.app.model.SpiderVerseConfig
 import com.artperture.app.model.StainedGlassConfig
 import com.artperture.app.model.VortexSwirlConfig
 
 enum class StyleCategory(val label: String) {
     DISTORTION("Distortion"),
+    CYBER_VFX("Cyber & VFX"),
+    ANIME_COMIC("Anime & Comic"),
     GEOMETRIC("Geometric"),
     PAINTERLY("Painterly"),
     PAPER_3D("3D Paper"),
@@ -58,21 +85,53 @@ object PresetCatalog {
     const val STYLE_SHATTERED_GLASS = "shattered_glass"
     const val STYLE_STAINED_GLASS = "stained_glass"
     const val STYLE_LUT_GRADE = "lut_grade"
+    const val STYLE_SANDEVISTAN = "sandevistan"
+    const val STYLE_CYBERPSYCHOSIS = "cyberpsychosis"
+    const val STYLE_SPATIAL_SLASH = "spatial_slash"
+    const val STYLE_SINGULARITY = "singularity"
+    const val STYLE_PORTAL_RIPPLE = "portal_ripple"
+    const val STYLE_MIRROR_DIMENSION = "mirror_dimension"
+    const val STYLE_MIRROR_KALEIDOSCOPE = "mirror_kaleidoscope"
+    const val STYLE_IMPACT_FRAMES = "impact_frames"
+    const val STYLE_JOJO = "jojo_style"
+    const val STYLE_CEL_ANIME_90S = "cel_anime_90s"
+    const val STYLE_MOB_AURA = "mob_aura"
+    const val STYLE_PHANTOM_THIEF = "phantom_thief"
+    const val STYLE_PS1_RETRO = "ps1_retro"
+    const val STYLE_CEL_COMIC = "cel_comic"
+    const val STYLE_SPIDERVERSE = "spiderverse"
+    const val STYLE_ARCANE = "arcane_paint"
 
     val styles: List<StyleDescriptor> = listOf(
         StyleDescriptor(STYLE_VORTEX_SWIRL, "Sunset Swirls", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_CLOTH_WARP, "Cloth Warp", StyleCategory.DISTORTION),
-        StyleDescriptor(STYLE_POST_IMPRESSIONISM, "Post-Impressionism", StyleCategory.PAINTERLY),
-        StyleDescriptor(STYLE_PAPER_CUT_3D, "3D Paper Cut", StyleCategory.PAPER_3D),
-        StyleDescriptor(STYLE_BLOCKY_RELIEF, "Blocky Relief", StyleCategory.GEOMETRIC),
-        StyleDescriptor(STYLE_FAUVISM, "Fauvism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_SHATTERED_GLASS, "Shattered Glass", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_SPATIAL_SLASH, "Spatial Slash", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_SINGULARITY, "Singularity", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_PORTAL_RIPPLE, "Portal Ripple", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_MIRROR_DIMENSION, "Mirror Dimension", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_MIRROR_KALEIDOSCOPE, "Mirror Kaleidoscope", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_SANDEVISTAN, "Sandevistan", StyleCategory.CYBER_VFX),
+        StyleDescriptor(STYLE_CYBERPSYCHOSIS, "Cyberpsychosis", StyleCategory.CYBER_VFX),
+        StyleDescriptor(STYLE_PS1_RETRO, "PS1 Lo-Fi", StyleCategory.CYBER_VFX),
+        StyleDescriptor(STYLE_IMPACT_FRAMES, "Impact Frames", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_JOJO, "Bizarre Style", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_CEL_ANIME_90S, "90s Cel Anime", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_MOB_AURA, "Psychic Aura", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_PHANTOM_THIEF, "Phantom Thief", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_CEL_COMIC, "Cel Comic", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_SPIDERVERSE, "Halftone Print", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_MANGA, "Manga", StyleCategory.ANIME_COMIC),
+        StyleDescriptor(STYLE_ARCANE, "Hand-Painted 3D", StyleCategory.PAINTERLY),
+        StyleDescriptor(STYLE_POST_IMPRESSIONISM, "Post-Impressionism", StyleCategory.PAINTERLY),
+        StyleDescriptor(STYLE_FAUVISM, "Fauvism", StyleCategory.PAINTERLY),
+        StyleDescriptor(STYLE_POINTILLISM, "Pointillism", StyleCategory.PAINTERLY),
+        StyleDescriptor(STYLE_BLOCKY_RELIEF, "Blocky Relief", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_CONSTRUCTIVISM, "Constructivism", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_LOW_POLY, "Low-Poly Facets", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_CUBISM, "Cubism", StyleCategory.GEOMETRIC),
-        StyleDescriptor(STYLE_MANGA, "Manga", StyleCategory.GEOMETRIC),
-        StyleDescriptor(STYLE_POINTILLISM, "Pointillism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_STAINED_GLASS, "Stained Glass", StyleCategory.GEOMETRIC),
+        StyleDescriptor(STYLE_PAPER_CUT_3D, "3D Paper Cut", StyleCategory.PAPER_3D),
         StyleDescriptor(STYLE_LUT_GRADE, "Color Grade", StyleCategory.COLOR),
     )
 
@@ -612,6 +671,254 @@ object PresetCatalog {
                 name = "Chiaroscuro",
                 styleId = STYLE_LUT_GRADE,
                 effects = listOf(LutGradeConfig(lutId = LutGradeConfig.BUILTIN_LUT_CHIAROSCURO, intensity = 0.90f)),
+            ),
+            // Upgraded Presets: LEGO Bricks, Cloth Bezier
+            ArtPreset(
+                id = "blocky_lego_bricks",
+                name = "LEGO Bricks",
+                styleId = STYLE_BLOCKY_RELIEF,
+                effects = listOf(
+                    BlockyReliefConfig(
+                        heightMode = BlockHeightMode.LUMINANCE_RELIEF,
+                        legoStuds = true,
+                        gridDensity = 14f,
+                        elevation = 0.70f,
+                        shadowDepth = 0.76f,
+                        bevelStrength = 0.68f,
+                        heightJitter = 0.25f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cloth_bezier_ribbon",
+                name = "Bezier Ribbon",
+                styleId = STYLE_CLOTH_WARP,
+                effects = listOf(
+                    ClothWarpConfig(
+                        mode = ClothWarpMode.BEZIER_CURVE,
+                        layerOrder = ClothWarpLayerOrder.OVER_UNMASKED,
+                        points = listOf(ClothWarpPoint(grabX = 0.22f, grabY = 0.70f, pullX = 0.80f, pullY = 0.30f, ctrlX = 0.36f, ctrlY = 0.22f)),
+                        pullStrength = 0.78f,
+                        clothRadius = 0.36f,
+                        foldCount = 7f,
+                    )
+                ),
+            ),
+            // Cyberpunk Sandevistan
+            ArtPreset(
+                id = "sandevistan_edgerunners",
+                name = "Edgerunners Trail",
+                styleId = STYLE_SANDEVISTAN,
+                effects = listOf(SandevistanConfig(gradientPreset = SandevistanGradientPreset.EDGERUNNERS)),
+            ),
+            ArtPreset(
+                id = "sandevistan_cyber_neon",
+                name = "Neon Afterimage",
+                styleId = STYLE_SANDEVISTAN,
+                effects = listOf(SandevistanConfig(gradientPreset = SandevistanGradientPreset.CYBER_NEON, trailCount = 10)),
+            ),
+            // Cyberpunk Cyberpsychosis
+            ArtPreset(
+                id = "cyberpsychosis_lucy",
+                name = "Neon Vertigo",
+                styleId = STYLE_CYBERPSYCHOSIS,
+                effects = listOf(CyberpsychosisConfig(palette = CyberpsychosisPalette.LUCY_NEON)),
+            ),
+            ArtPreset(
+                id = "cyberpsychosis_ghost",
+                name = "Original Echo",
+                styleId = STYLE_CYBERPSYCHOSIS,
+                effects = listOf(CyberpsychosisConfig(palette = CyberpsychosisPalette.ORIGINAL_GHOST, neonEdgeStrength = 0.25f)),
+            ),
+            // Spatial Slash (Reality Cleave)
+            ArtPreset(
+                id = "spatial_slash_single",
+                name = "Reality Cleave",
+                styleId = STYLE_SPATIAL_SLASH,
+                effects = listOf(SpatialSlashConfig(slashes = listOf(SlashLine()))),
+            ),
+            ArtPreset(
+                id = "spatial_slash_cross",
+                name = "Cross Dimension",
+                styleId = STYLE_SPATIAL_SLASH,
+                effects = listOf(
+                    SpatialSlashConfig(
+                        slashes = listOf(
+                            SlashLine(0.12f, 0.75f, 0.88f, 0.24f),
+                            SlashLine(0.18f, 0.22f, 0.84f, 0.78f),
+                        ),
+                        offsetAmount = 0.56f,
+                    )
+                ),
+            ),
+            // Gravitational Singularity (Kamui / Black Hole)
+            ArtPreset(
+                id = "singularity_kamui",
+                name = "Kamui Vortex",
+                styleId = STYLE_SINGULARITY,
+                effects = listOf(SingularityConfig(eventHorizon = 0.0f, twistStrength = 0.82f, einsteinRing = 0.52f)),
+            ),
+            ArtPreset(
+                id = "singularity_black_hole",
+                name = "Event Horizon",
+                styleId = STYLE_SINGULARITY,
+                effects = listOf(SingularityConfig(anchors = listOf(SingularityAnchor()), eventHorizon = 0.34f, einsteinRing = 0.88f)),
+            ),
+            // Portal / Mirror Ripple
+            ArtPreset(
+                id = "portal_mirror_rect",
+                name = "Mirror Frame",
+                styleId = STYLE_PORTAL_RIPPLE,
+                effects = listOf(PortalRippleConfig(shapeMode = PortalShapeMode.RECT_FRAME, rippleMode = PortalRippleMode.LIQUID_RINGS)),
+            ),
+            ArtPreset(
+                id = "portal_mask_swirl",
+                name = "Custom Mask Swirl",
+                styleId = STYLE_PORTAL_RIPPLE,
+                effects = listOf(PortalRippleConfig(shapeMode = PortalShapeMode.MASK_REGION, rippleMode = PortalRippleMode.DOMAIN_SWIRL)),
+            ),
+            // Mirror Dimension & Kaleidoscope
+            ArtPreset(
+                id = "mirror_dim_shards",
+                name = "Strange Fractures",
+                styleId = STYLE_MIRROR_DIMENSION,
+                effects = listOf(MirrorDimensionConfig(mode = MirrorDimensionMode.SHARD_TESSELLATION)),
+            ),
+            ArtPreset(
+                id = "mirror_kaleidoscope_6",
+                name = "6-Fold Prism",
+                styleId = STYLE_MIRROR_KALEIDOSCOPE,
+                effects = listOf(MirrorDimensionConfig(mode = MirrorDimensionMode.KALEIDOSCOPE, foldCount = 6f)),
+            ),
+            ArtPreset(
+                id = "mirror_kaleidoscope_12",
+                name = "12-Fold Mandala",
+                styleId = STYLE_MIRROR_KALEIDOSCOPE,
+                effects = listOf(MirrorDimensionConfig(mode = MirrorDimensionMode.KALEIDOSCOPE, foldCount = 12f)),
+            ),
+            // Impact Frames (Vertical Slash Glow + Radiant Cross Burst)
+            ArtPreset(
+                id = "impact_classic_bw",
+                name = "Vertical Slash",
+                styleId = STYLE_IMPACT_FRAMES,
+                effects = listOf(ImpactFramesConfig(style = ImpactFrameStyle.VERTICAL_SLASH)),
+            ),
+            ArtPreset(
+                id = "impact_crimson",
+                name = "Cross Burst",
+                styleId = STYLE_IMPACT_FRAMES,
+                effects = listOf(
+                    ImpactFramesConfig(
+                        style = ImpactFrameStyle.CROSS_BURST,
+                        inkColorArgb = 0xFF0A0605L,
+                        paperColorArgb = 0xFFFFFBEBL,
+                        accentColorArgb = 0xFFEA2815L,
+                    )
+                ),
+            ),
+            // Bizarre Style (Original colors by default)
+            ArtPreset(
+                id = "jojo_original_ink",
+                name = "Menacing Ink",
+                styleId = STYLE_JOJO,
+                effects = listOf(JoJoStyleConfig(palette = JoJoPalette.ORIGINAL)),
+            ),
+            ArtPreset(
+                id = "jojo_morioh_pop",
+                name = "Pop Art Shift",
+                styleId = STYLE_JOJO,
+                effects = listOf(JoJoStyleConfig(palette = JoJoPalette.MORIOH_POP)),
+            ),
+            // 90s Cel Anime
+            ArtPreset(
+                id = "cel_anime_90s_ova",
+                name = "90s OVA Film",
+                styleId = STYLE_CEL_ANIME_90S,
+                effects = listOf(CelAnime90sConfig()),
+            ),
+            ArtPreset(
+                id = "cel_anime_90s_dreamy",
+                name = "Dreamy Halation",
+                styleId = STYLE_CEL_ANIME_90S,
+                effects = listOf(CelAnime90sConfig(halationGlow = 0.85f, filmGrain = 0.45f)),
+            ),
+            // Psychic Aura (Prismatic Crystal + Radiant Outline)
+            ArtPreset(
+                id = "mob_aura_prismatic",
+                name = "Prismatic Crystal",
+                styleId = STYLE_MOB_AURA,
+                effects = listOf(MobAuraConfig(prismaticAura = true)),
+            ),
+            ArtPreset(
+                id = "mob_aura_white",
+                name = "Radiant Outline",
+                styleId = STYLE_MOB_AURA,
+                effects = listOf(MobAuraConfig(prismaticAura = false)),
+            ),
+            // Phantom Thief (Persona 5)
+            ArtPreset(
+                id = "phantom_thief_crimson",
+                name = "All-Out Crimson",
+                styleId = STYLE_PHANTOM_THIEF,
+                effects = listOf(PhantomThiefConfig(accentColorArgb = 0xFFD91E2AL)),
+            ),
+            ArtPreset(
+                id = "phantom_thief_cobalt",
+                name = "Velvet Blue",
+                styleId = STYLE_PHANTOM_THIEF,
+                effects = listOf(PhantomThiefConfig(accentColorArgb = 0xFF2563EBL)),
+            ),
+            // PS1 / Retro Lo-Fi
+            ArtPreset(
+                id = "ps1_silent_fog",
+                name = "Silent Fog",
+                styleId = STYLE_PS1_RETRO,
+                effects = listOf(Ps1RetroConfig(pixelResolution = 240f, fogDensity = 0.58f, desaturation = 0.55f)),
+            ),
+            ArtPreset(
+                id = "ps1_signalis",
+                name = "CRT 15-Bit",
+                styleId = STYLE_PS1_RETRO,
+                effects = listOf(Ps1RetroConfig(pixelResolution = 300f, fogDensity = 0.28f, desaturation = 0.25f)),
+            ),
+            // Cel-Shaded Comic (Borderlands / Jet Set Radio)
+            ArtPreset(
+                id = "cel_comic_borderlands",
+                name = "Vault Ink",
+                styleId = STYLE_CEL_COMIC,
+                effects = listOf(CelComicConfig(inkWeight = 0.74f, hatchShadows = 0.68f)),
+            ),
+            ArtPreset(
+                id = "cel_comic_jsr",
+                name = "Street Cel",
+                styleId = STYLE_CEL_COMIC,
+                effects = listOf(CelComicConfig(inkWeight = 0.56f, hatchShadows = 0.25f, colorBands = 4f)),
+            ),
+            // Halftone Print (CMYK Comic Print)
+            ArtPreset(
+                id = "spiderverse_print",
+                name = "CMYK Print",
+                styleId = STYLE_SPIDERVERSE,
+                effects = listOf(SpiderVerseConfig()),
+            ),
+            ArtPreset(
+                id = "spiderverse_heavy_cmyk",
+                name = "Heavy Misprint",
+                styleId = STYLE_SPIDERVERSE,
+                effects = listOf(SpiderVerseConfig(cmykOffset = 0.85f, benDayScale = 0.72f)),
+            ),
+            // Hand-Painted 3D (Arcane — original colors preserved by default)
+            ArtPreset(
+                id = "arcane_original",
+                name = "Painted Planes",
+                styleId = STYLE_ARCANE,
+                effects = listOf(ArcanePaintConfig(tealOrangeGrade = 0f)),
+            ),
+            ArtPreset(
+                id = "arcane_piltover",
+                name = "Teal & Amber",
+                styleId = STYLE_ARCANE,
+                effects = listOf(ArcanePaintConfig(tealOrangeGrade = 0.65f, rimLight = 0.58f)),
             ),
         )
     }

@@ -62,6 +62,22 @@ object ArtPresetCodec {
                             put("points", buildJsonArray { add(legacyPoint) })
                         }
                     )
+                } else if (el is JsonObject &&
+                    el["type"]?.jsonPrimitive?.content == "shattered_glass" &&
+                    "impactPoints" !in el &&
+                    ("impactX" in el || "impactY" in el)
+                ) {
+                    migrated = true
+                    val legacyImpact = buildJsonObject {
+                        el["impactX"]?.let { put("x", it) }
+                        el["impactY"]?.let { put("y", it) }
+                    }
+                    add(
+                        buildJsonObject {
+                            el.forEach { (k, v) -> put(k, v) }
+                            put("impactPoints", buildJsonArray { add(legacyImpact) })
+                        }
+                    )
                 } else {
                     add(el)
                 }

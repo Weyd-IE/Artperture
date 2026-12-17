@@ -10,7 +10,7 @@ class ArtPresetSerializationTest {
 
     @Test
     fun roundTripAllCatalogPresetsAndStylesPreserveDefaultColors() {
-        assertEquals(14, PresetCatalog.styles.size)
+        assertEquals(30, PresetCatalog.styles.size)
         for (style in PresetCatalog.styles) {
             assertTrue("Missing presets for style ${style.id}", PresetCatalog.presetsForStyle(style.id).isNotEmpty())
         }
@@ -74,9 +74,30 @@ class ArtPresetSerializationTest {
                 MangaConfig(colorMode = MangaColorMode.COLOR_MANGA, speedLines = 0.45f),
                 FauvismConfig(brushScale = 0.65f, colorWildness = 0.85f),
                 PointillismConfig(dotSize = 0.014f),
-                ShatteredGlassConfig(mode = ShatteredGlassMode.FLAT, shardDensity = 14f, seed = 99),
+                ShatteredGlassConfig(
+                    mode = ShatteredGlassMode.RADIAL,
+                    shardDensity = 14f,
+                    seed = 99,
+                    impactPoints = listOf(ShatterImpactPoint(0.4f, 0.4f), ShatterImpactPoint(0.7f, 0.6f)),
+                    gapSpread = 0.55f,
+                ),
                 StainedGlassConfig(cellSize = 0.05f),
                 LutGradeConfig(lutId = LutGradeConfig.BUILTIN_LUT_STARRY),
+                SandevistanConfig(trailCount = 9),
+                CyberpsychosisConfig(echoCount = 5),
+                SpatialSlashConfig(slashes = listOf(SlashLine(0.1f, 0.8f, 0.9f, 0.2f))),
+                SingularityConfig(anchors = listOf(SingularityAnchor(0.5f, 0.5f, 0.3f, 1.2f))),
+                PortalRippleConfig(shapeMode = PortalShapeMode.MASK_REGION),
+                MirrorDimensionConfig(mode = MirrorDimensionMode.KALEIDOSCOPE, foldCount = 8f),
+                ImpactFramesConfig(speedLines = 0.8f),
+                JoJoStyleConfig(palette = JoJoPalette.ORIGINAL),
+                CelAnime90sConfig(halationGlow = 0.7f),
+                MobAuraConfig(prismaticAura = true),
+                PhantomThiefConfig(accentColorArgb = 0xFFD91E2AL),
+                Ps1RetroConfig(pixelResolution = 240f),
+                CelComicConfig(hatchShadows = 0.65f),
+                SpiderVerseConfig(cmykOffset = 0.7f),
+                ArcanePaintConfig(tealOrangeGrade = 0f),
             ),
             mask = MaskConfig(
                 mode = MaskMode.SUBJECT_ONLY,
@@ -101,6 +122,21 @@ class ArtPresetSerializationTest {
             "shattered_glass",
             "stained_glass",
             "lut_grade",
+            "sandevistan",
+            "cyberpsychosis",
+            "spatial_slash",
+            "singularity",
+            "portal_ripple",
+            "mirror_dimension",
+            "impact_frames",
+            "jojo_style",
+            "cel_anime_90s",
+            "mob_aura",
+            "phantom_thief",
+            "ps1_retro",
+            "cel_comic",
+            "spiderverse",
+            "arcane_paint",
         ).forEach { discriminator ->
             assertTrue("Missing discriminator $discriminator", json.contains("\"type\": \"$discriminator\""))
         }

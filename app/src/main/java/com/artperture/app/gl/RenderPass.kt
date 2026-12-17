@@ -18,6 +18,7 @@ data class PassContext(
     val sourceTexId: Int,
     val maskTexId: Int,
     val depthTexId: Int,
+    val secondaryTexId: Int = 0,
     val fullWidth: Int,
     val fullHeight: Int,
     val targetFboId: Int,

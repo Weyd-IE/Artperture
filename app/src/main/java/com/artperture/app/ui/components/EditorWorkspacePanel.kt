@@ -142,6 +142,9 @@ data class WorkspaceCallbacks(
     val onSavePreset: (String) -> Unit,
     val onDeleteUserPreset: (String) -> Unit,
     val onPickCustomLut: () -> Unit,
+    val onPickShatterBackdrop: () -> Unit,
+    val onClearShatterBackdrop: () -> Unit,
+    val onUpdateActiveEffect: ((EffectConfig) -> EffectConfig) -> Unit,
     val onRandomizeSwirlSeed: () -> Unit,
     val onRandomizeShatterSeed: () -> Unit,
     val onRandomizeBlockySeed: () -> Unit,
@@ -566,6 +569,17 @@ private fun iconForStyle(styleId: String): ImageVector = when (styleId) {
     PresetCatalog.STYLE_MANGA -> Icons.Default.AutoStories
     PresetCatalog.STYLE_POINTILLISM -> Icons.Default.Grain
     PresetCatalog.STYLE_STAINED_GLASS -> Icons.Default.Window
+    PresetCatalog.STYLE_SANDEVISTAN -> Icons.Default.Timeline
+    PresetCatalog.STYLE_CYBERPSYCHOSIS -> Icons.Default.AutoFixHigh
+    PresetCatalog.STYLE_SPATIAL_SLASH -> Icons.Default.BrokenImage
+    PresetCatalog.STYLE_SINGULARITY -> Icons.Default.Cyclone
+    PresetCatalog.STYLE_PORTAL_RIPPLE -> Icons.Default.Waves
+    PresetCatalog.STYLE_MIRROR_DIMENSION, PresetCatalog.STYLE_MIRROR_KALEIDOSCOPE -> Icons.Default.GridView
+    PresetCatalog.STYLE_IMPACT_FRAMES, PresetCatalog.STYLE_JOJO, PresetCatalog.STYLE_CEL_ANIME_90S,
+    PresetCatalog.STYLE_MOB_AURA, PresetCatalog.STYLE_PHANTOM_THIEF, PresetCatalog.STYLE_CEL_COMIC,
+    PresetCatalog.STYLE_SPIDERVERSE -> Icons.Default.AutoStories
+    PresetCatalog.STYLE_PS1_RETRO -> Icons.Default.ViewModule
+    PresetCatalog.STYLE_ARCANE -> Icons.Default.Brush
     else -> Icons.Default.Palette
 }
 
@@ -698,6 +712,41 @@ private fun AdjustTabContent(
                     label = { Text("Flat Mode") },
                 )
             }
+            if (cfg.mode == ShatteredGlassMode.RADIAL) {
+                LabeledSlider("Impact Radius", "${(cfg.impactRadius * 100).roundToInt()}%", cfg.impactRadius, 0.14f..1.25f) { v ->
+                    callbacks.onUpdateActiveEffect { if (it is ShatteredGlassConfig) it.copy(impactRadius = v) else it }
+                }
+                LabeledSlider(
+                    label = "Gap & Breakaway",
+                    valueText = if (cfg.gapSpread <= 0.005f) "Off" else "${(cfg.gapSpread * 100).roundToInt()}%",
+                    value = cfg.gapSpread,
+                    valueRange = 0f..1f,
+                ) { v ->
+                    callbacks.onUpdateActiveEffect { if (it is ShatteredGlassConfig) it.copy(gapSpread = v) else it }
+                }
+                if (cfg.gapSpread > 0.005f) {
+                    V2ColorSwatchRow("Space Behind", cfg.backdropColorArgb) { c ->
+                        callbacks.onUpdateActiveEffect {
+                            if (it is ShatteredGlassConfig) it.copy(backdropColorArgb = c, useBackdropImage = false) else it
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = callbacks.onPickShatterBackdrop) {
+                            Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (cfg.useBackdropImage) "Change Backdrop Image" else "Use Image Behind")
+                        }
+                        if (cfg.useBackdropImage) {
+                            TextButton(onClick = callbacks.onClearShatterBackdrop) { Text("Clear") }
+                        }
+                    }
+                }
+                Text(
+                    text = "Impacts: ${cfg.impactPoints.size}/${ShatteredGlassConfig.MAX_IMPACTS} • Tap to add • Drag to move • Double-tap to remove",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ArtpertureColors.TextSecondary,
+                )
+            }
             LabeledSlider("Shard Density", "${cfg.shardDensity.roundToInt()}", cfg.shardDensity, 4f..26f) {
                 callbacks.onUpdateShatteredGlass(null, it, null, null, null, null, null)
             }
@@ -781,18 +830,29 @@ private fun AdjustTabContent(
         }
 
         effects.filterIsInstance<ClothWarpConfig>().firstOrNull()?.let { cfg ->
-            // Mode row: Pull Swath vs Radial
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = cfg.mode == ClothWarpMode.PULL_SWATH,
-                    onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.PULL_SWATH, null, null, null, null, null, null, null, null) },
-                    label = { Text("Pull Swath") },
-                )
-                FilterChip(
-                    selected = cfg.mode == ClothWarpMode.RADIAL,
-                    onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.RADIAL, null, null, null, null, null, null, null, null) },
-                    label = { Text("Radial") },
-                )
+            // Mode row: Pull Swath vs Radial vs Bezier Curve
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "cw_pull") {
+                    FilterChip(
+                        selected = cfg.mode == ClothWarpMode.PULL_SWATH,
+                        onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.PULL_SWATH, null, null, null, null, null, null, null, null) },
+                        label = { Text("Pull Swath") },
+                    )
+                }
+                item(key = "cw_rad") {
+                    FilterChip(
+                        selected = cfg.mode == ClothWarpMode.RADIAL,
+                        onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.RADIAL, null, null, null, null, null, null, null, null) },
+                        label = { Text("Radial") },
+                    )
+                }
+                item(key = "cw_bez") {
+                    FilterChip(
+                        selected = cfg.mode == ClothWarpMode.BEZIER_CURVE,
+                        onClick = { callbacks.onUpdateClothWarp(ClothWarpMode.BEZIER_CURVE, null, null, null, null, null, null, null, null) },
+                        label = { Text("Bezier Curve") },
+                    )
+                }
             }
             // Mask layer order row: Over Subject vs Under Subject
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -897,6 +957,20 @@ private fun AdjustTabContent(
                     selected = cfg.heightMode == BlockHeightMode.RANDOM_TILES,
                     onClick = { callbacks.onUpdateBlockyRelief(BlockHeightMode.RANDOM_TILES, null, null, null, null, null, null, null) },
                     label = { Text("Random Blocks") },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val studLabel = if (cfg.gridDensity <= 18f) "LEGO Mode (4 studs / cube)" else "LEGO Mode (1 stud / cube)"
+                Text(studLabel, style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextPrimary)
+                Switch(
+                    checked = cfg.legoStuds,
+                    onCheckedChange = { enabled ->
+                        callbacks.onUpdateActiveEffect { if (it is BlockyReliefConfig) it.copy(legoStuds = enabled) else it }
+                    },
                 )
             }
             LabeledSlider("Grid Density", "${cfg.gridDensity.roundToInt()}", cfg.gridDensity, 6f..38f) {
@@ -1039,6 +1113,10 @@ private fun AdjustTabContent(
                 modifier = Modifier.padding(vertical = 12.dp),
             )
         }
+        V2EffectAdjustControls(
+            effects = effects,
+            onMutate = callbacks.onUpdateActiveEffect,
+        )
     }
 }
 

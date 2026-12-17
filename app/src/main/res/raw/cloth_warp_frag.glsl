@@ -10,11 +10,13 @@ uniform vec4 uTileUvRect;
 uniform float uOpacity;
 uniform int uUseLocalSource;
 
-uniform int uMode;          // 0 = PULL_SWATH, 1 = RADIAL
+uniform int uMode;          // 0 = PULL_SWATH, 1 = RADIAL, 2 = BEZIER_CURVE
 uniform int uLayerOrder;    // 0 = OVER_UNMASKED, 1 = UNDER_UNMASKED
 uniform int uPointCount;    // 1..6
 uniform vec4 uClothPoints[MAX_CLOTH_POINTS]; // xy = grab, zw = pull
 uniform vec2 uClothScales[MAX_CLOTH_POINTS]; // x = radiusScale, y = strengthScale
+uniform vec2 uClothCtrl[MAX_CLOTH_POINTS];   // xy = cubic bezier control point 1
+uniform vec2 uClothCtrl2[MAX_CLOTH_POINTS];  // xy = cubic bezier control point 2
 uniform float uPullStrength; // 0.0 .. 1.2
 uniform float uClothRadius;  // 0.15 .. 0.75
 uniform float uFoldCount;    // 3.0 .. 12.0
@@ -132,7 +134,7 @@ void main() {
                 chromDir = perpDir;
                 seekDir = pullDir;
             }
-        } else {
+        } else if (uMode == 1) {
             // RADIAL MODE: Star-pleated radial space-fabric pinch + optional silk spiral twist
             float dist = length(rel);
             float ang = (abs(rel.x) + abs(rel.y) > 1e-6) ? atan(rel.y, rel.x) : 0.0;
@@ -162,6 +164,75 @@ void main() {
                 pinchDark = exp(-rNorm * 3.5) * 0.26;
                 chromDir = tangDir;
                 seekDir = radialDir;
+            }
+        } else {
+            // BEZIER_CURVE MODE: Cubic Bezier cloth swath (S-curves / multi-bend) draped along P0 -> P1 -> P2 -> P3
+            vec2 p0 = grab;
+            vec2 p1 = uClothCtrl[i] * aspectScale;
+            vec2 p2 = uClothCtrl2[i] * aspectScale;
+            vec2 p3 = pt.zw * aspectScale;
+
+            float bestD2 = 999.0;
+            float bestT = 0.0;
+            vec2 bestPt = p0;
+            vec2 bestTang = normalize(p3 - p0 + vec2(1e-4, 0.0));
+            const int SEGMENTS = 12;
+            vec2 prevB = p0;
+            for (int s = 1; s <= SEGMENTS; ++s) {
+                float t1 = float(s) / float(SEGMENTS);
+                float omt = 1.0 - t1;
+                vec2 curB = omt * omt * omt * p0
+                    + 3.0 * omt * omt * t1 * p1
+                    + 3.0 * omt * t1 * t1 * p2
+                    + t1 * t1 * t1 * p3;
+                vec2 seg = curB - prevB;
+                float segLen2 = max(dot(seg, seg), 1e-6);
+                float localU = clamp(dot(pos - prevB, seg) / segLen2, 0.0, 1.0);
+                vec2 proj = prevB + seg * localU;
+                vec2 diff = pos - proj;
+                float d2 = dot(diff, diff);
+                if (d2 < bestD2) {
+                    bestD2 = d2;
+                    bestT = (float(s - 1) + localU) / float(SEGMENTS);
+                    bestPt = proj;
+                    bestTang = seg / sqrt(segLen2);
+                }
+                prevB = curB;
+            }
+
+            vec2 perpDir = vec2(-bestTang.y, bestTang.x);
+            float across = dot(pos - bestPt, perpDir);
+            float curveLen = max(length(p1 - p0) + length(p2 - p1) + length(p3 - p2), 0.12);
+
+            float pinchT = smoothstep(0.0, 0.85, bestT);
+            float rippleBorder = 1.0 + 0.14 * sin(bestT * 10.0 + across * 7.0);
+            float swathHalfWidth = mix(localRadius * 0.18, localRadius * 0.95, pinchT) * rippleBorder;
+            float radialSpread = abs(across) / max(swathHalfWidth, 0.02);
+
+            float startEnv = smoothstep(0.0, 0.08, bestT);
+            float endEnv = 1.0 - smoothstep(0.84, 1.0, bestT);
+            float sideEnv = 1.0 - smoothstep(0.45, 1.02, radialSpread);
+            clothEnv = clamp(startEnv * endEnv * sideEnv, 0.0, 1.0);
+
+            float shSide = 1.0 - smoothstep(0.82, 1.26, radialSpread);
+            shadowEnv = clamp(startEnv * endEnv * shSide * (1.0 - clothEnv), 0.0, 1.0);
+
+            if (clothEnv > 0.001) {
+                float fanCoord = across / mix(0.32, 1.0, pinchT);
+                float phase = fanCoord * uFoldCount * 6.28318 * (0.28 / max(localRadius, 0.12))
+                            + sin(bestT * 8.0) * 1.6;
+                foldWave = sin(phase) * 0.72 + 0.28 * sin(phase * 1.9 + 0.8);
+                foldSlope = cos(phase) * 0.72 + 0.53 * cos(phase * 1.9 + 0.8);
+
+                float pullOffset = (0.22 + 0.34 * foldWave + 0.14 * (1.0 - radialSpread)) * curveLen * 0.42 * localStrength;
+                float gatherDir = (across >= 0.0) ? -1.0 : 1.0;
+                float lateralPinch = gatherDir * smoothstep(0.0, 0.7, radialSpread) * (1.0 - pinchT * 0.55) * localRadius * 0.20 * localStrength;
+                float foldShift = foldSlope * localRadius * 0.065 * localStrength;
+
+                dispAsp = -bestTang * pullOffset + perpDir * (lateralPinch + foldShift);
+                pinchDark = (1.0 - pinchT) * 0.22;
+                chromDir = perpDir;
+                seekDir = bestTang;
             }
         }
 

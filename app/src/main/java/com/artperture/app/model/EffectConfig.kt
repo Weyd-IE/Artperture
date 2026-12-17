@@ -123,6 +123,7 @@ data class CubismConfig(
 enum class ClothWarpMode {
     PULL_SWATH,
     RADIAL,
+    BEZIER_CURVE,
 }
 
 @Serializable
@@ -137,6 +138,10 @@ data class ClothWarpPoint(
     val grabY: Float = 0.62f,
     val pullX: Float = 0.68f,
     val pullY: Float = 0.34f,
+    val ctrlX: Float = 0.44f,
+    val ctrlY: Float = 0.34f,
+    val ctrl2X: Float = 0.60f,
+    val ctrl2Y: Float = 0.60f,
     val radiusScale: Float = 1f,
     val strengthScale: Float = 1f,
 )
@@ -171,6 +176,7 @@ enum class BlockHeightMode {
 @SerialName("blocky_relief")
 data class BlockyReliefConfig(
     val heightMode: BlockHeightMode = BlockHeightMode.LUMINANCE_RELIEF,
+    val legoStuds: Boolean = false,
     val gridDensity: Float = 16f,
     val elevation: Float = 0.68f,
     val shadowDepth: Float = 0.74f,
@@ -234,6 +240,13 @@ enum class ShatteredGlassMode {
 }
 
 @Serializable
+data class ShatterImpactPoint(
+    val x: Float = 0.5f,
+    val y: Float = 0.45f,
+    val radiusScale: Float = 1f,
+)
+
+@Serializable
 @SerialName("shattered_glass")
 data class ShatteredGlassConfig(
     val mode: ShatteredGlassMode = ShatteredGlassMode.RADIAL,
@@ -245,9 +258,18 @@ data class ShatteredGlassConfig(
     val seed: Int = 17,
     val impactX: Float = 0.5f,
     val impactY: Float = 0.45f,
+    val impactPoints: List<ShatterImpactPoint> = listOf(ShatterImpactPoint()),
+    val impactRadius: Float = 0.48f,
+    val gapSpread: Float = 0f,
+    val backdropColorArgb: Long = 0xFF0A0A0EL,
+    val useBackdropImage: Boolean = false,
     override val opacity: Float = 1f,
     override val enabled: Boolean = true,
-) : EffectConfig
+) : EffectConfig {
+    companion object {
+        const val MAX_IMPACTS = 6
+    }
+}
 
 @Serializable
 @SerialName("stained_glass")
@@ -275,3 +297,300 @@ data class LutGradeConfig(
         const val BUILTIN_LUT_CHIAROSCURO = "chiaroscuro"
     }
 }
+
+// --- Phase 2: Cyberpunk VFX & Spatial Distortions ---
+
+@Serializable
+enum class SandevistanGradientPreset {
+    EDGERUNNERS,
+    CYBER_NEON,
+    SOLAR_FLARE,
+    CUSTOM,
+}
+
+@Serializable
+data class CurvePoint(
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+)
+
+@Serializable
+@SerialName("sandevistan")
+data class SandevistanConfig(
+    val startX: Float = 0.22f,
+    val startY: Float = 0.66f,
+    val ctrlX: Float = 0.42f,
+    val ctrlY: Float = 0.24f,
+    val endX: Float = 0.72f,
+    val endY: Float = 0.56f,
+    val curvePoints: List<CurvePoint> = listOf(
+        CurvePoint(0.18f, 0.70f),
+        CurvePoint(0.36f, 0.28f),
+        CurvePoint(0.56f, 0.68f),
+        CurvePoint(0.76f, 0.36f),
+    ),
+    val trailCount: Int = 8,
+    val fadeStrength: Float = 0.72f,
+    val outlineGlow: Float = 0.55f,
+    val gradientPreset: SandevistanGradientPreset = SandevistanGradientPreset.EDGERUNNERS,
+    val colorStartArgb: Long = 0xFF38BDF8L,
+    val colorMidArgb: Long = 0xFFA855F7L,
+    val colorEndArgb: Long = 0xFFEF4444L,
+    val layerOrder: ClothWarpLayerOrder = ClothWarpLayerOrder.UNDER_UNMASKED,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig {
+    companion object {
+        const val MAX_CURVE_POINTS = 6
+    }
+}
+
+@Serializable
+enum class CyberpsychosisPalette {
+    LUCY_NEON,
+    CHROME_RED,
+    ORIGINAL_GHOST,
+}
+
+@Serializable
+@SerialName("cyberpsychosis")
+data class CyberpsychosisConfig(
+    val echoCount: Int = 4,
+    val spread: Float = 0.08f,
+    val warpAmount: Float = 0.55f,
+    val neonEdgeStrength: Float = 0.82f,
+    val glitchSplit: Float = 0.45f,
+    val palette: CyberpsychosisPalette = CyberpsychosisPalette.LUCY_NEON,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+data class SlashLine(
+    val x1: Float = 0.14f,
+    val y1: Float = 0.74f,
+    val x2: Float = 0.86f,
+    val y2: Float = 0.26f,
+)
+
+@Serializable
+@SerialName("spatial_slash")
+data class SpatialSlashConfig(
+    val slashes: List<SlashLine> = listOf(SlashLine()),
+    val offsetAmount: Float = 0.48f,
+    val seamWidth: Float = 0.40f,
+    val chromaticFringe: Float = 0.75f,
+    val glowIntensity: Float = 0.65f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig {
+    companion object {
+        const val MAX_SLASHES = 4
+    }
+}
+
+@Serializable
+data class SingularityAnchor(
+    val x: Float = 0.5f,
+    val y: Float = 0.45f,
+    val radius: Float = 0.26f,
+    val strength: Float = 1f,
+)
+
+@Serializable
+@SerialName("singularity")
+data class SingularityConfig(
+    val anchors: List<SingularityAnchor> = listOf(SingularityAnchor()),
+    val pullStrength: Float = 0.72f,
+    val twistStrength: Float = 0.65f,
+    val eventHorizon: Float = 0.24f,
+    val einsteinRing: Float = 0.78f,
+    val chromaticFringe: Float = 0.68f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig {
+    companion object {
+        const val MAX_ANCHORS = 6
+    }
+}
+
+@Serializable
+enum class PortalShapeMode {
+    MASK_REGION,
+    RECT_FRAME,
+    CIRCLE_FRAME,
+}
+
+@Serializable
+enum class PortalRippleMode {
+    LIQUID_RINGS,
+    DOMAIN_SWIRL,
+}
+
+@Serializable
+@SerialName("portal_ripple")
+data class PortalRippleConfig(
+    val shapeMode: PortalShapeMode = PortalShapeMode.RECT_FRAME,
+    val rippleMode: PortalRippleMode = PortalRippleMode.LIQUID_RINGS,
+    val centerX: Float = 0.5f,
+    val centerY: Float = 0.5f,
+    val frameWidth: Float = 0.52f,
+    val frameHeight: Float = 0.62f,
+    val rippleFrequency: Float = 0.55f,
+    val warpStrength: Float = 0.65f,
+    val refraction: Float = 0.55f,
+    val edgeRimGlow: Float = 0.45f,
+    val invertPortal: Boolean = false,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class MirrorDimensionMode {
+    SHARD_TESSELLATION,
+    KALEIDOSCOPE,
+}
+
+@Serializable
+@SerialName("mirror_dimension")
+data class MirrorDimensionConfig(
+    val mode: MirrorDimensionMode = MirrorDimensionMode.SHARD_TESSELLATION,
+    val layerOrder: ClothWarpLayerOrder = ClothWarpLayerOrder.UNDER_UNMASKED,
+    val centerX: Float = 0.5f,
+    val centerY: Float = 0.5f,
+    val foldCount: Float = 6f,
+    val cellDensity: Float = 8f,
+    val tiltAmount: Float = 0.62f,
+    val refraction: Float = 0.50f,
+    val bevelHighlight: Float = 0.55f,
+    val seed: Int = 31,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+// --- Phase 3: Anime, Comic & Retro Filters ---
+
+@Serializable
+enum class ImpactFrameStyle {
+    VERTICAL_SLASH,
+    CROSS_BURST,
+}
+
+@Serializable
+@SerialName("impact_frames")
+data class ImpactFramesConfig(
+    val style: ImpactFrameStyle = ImpactFrameStyle.VERTICAL_SLASH,
+    val threshold: Float = 0.50f,
+    val invertHighlights: Float = 0.65f,
+    val speedLines: Float = 0.78f,
+    val lineDensity: Float = 0.68f,
+    val focusX: Float = 0.5f,
+    val focusY: Float = 0.48f,
+    val inkColorArgb: Long = 0xFF05070AL,
+    val paperColorArgb: Long = 0xFFCFFAFEL,
+    val accentColorArgb: Long = 0xFF22D3EEL,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class JoJoPalette {
+    ORIGINAL,
+    MORIOH_POP,
+    STARDUST_CRIMSON,
+    GOLDEN_WIND,
+}
+
+@Serializable
+@SerialName("jojo_style")
+data class JoJoStyleConfig(
+    val palette: JoJoPalette = JoJoPalette.ORIGINAL,
+    val inkWeight: Float = 0.72f,
+    val hatchDensity: Float = 0.68f,
+    val contrastBoost: Float = 0.55f,
+    val colorBands: Float = 4f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("cel_anime_90s")
+data class CelAnime90sConfig(
+    val celBands: Float = 5f,
+    val inkSoftness: Float = 0.55f,
+    val halationGlow: Float = 0.62f,
+    val filmGrain: Float = 0.38f,
+    val chromaFringe: Float = 0.35f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("mob_aura")
+data class MobAuraConfig(
+    val auraThickness: Float = 0.62f,
+    val auraJitter: Float = 0.68f,
+    val prismaticAura: Boolean = true,
+    val sketchDarkness: Float = 0.82f,
+    val contourThreshold: Float = 0.42f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("phantom_thief")
+data class PhantomThiefConfig(
+    val shadowCut: Float = 0.42f,
+    val highlightCut: Float = 0.72f,
+    val halftoneScale: Float = 0.55f,
+    val accentColorArgb: Long = 0xFFD91E2AL,
+    val inkEdge: Float = 0.65f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("ps1_retro")
+data class Ps1RetroConfig(
+    val pixelResolution: Float = 260f,
+    val colorBits: Float = 5f,
+    val ditherStrength: Float = 0.78f,
+    val fogDensity: Float = 0.48f,
+    val desaturation: Float = 0.45f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("cel_comic")
+data class CelComicConfig(
+    val inkWeight: Float = 0.68f,
+    val colorBands: Float = 5f,
+    val hatchShadows: Float = 0.62f,
+    val saturationPreserve: Float = 0.50f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("spiderverse")
+data class SpiderVerseConfig(
+    val cmykOffset: Float = 0.62f,
+    val benDayScale: Float = 0.58f,
+    val shadowHatch: Float = 0.65f,
+    val inkOutline: Float = 0.55f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("arcane_paint")
+data class ArcanePaintConfig(
+    val brushRadius: Float = 4.4f,
+    val edgeCrispness: Float = 0.72f,
+    val canvasGrain: Float = 0.42f,
+    val rimLight: Float = 0.45f,
+    val tealOrangeGrade: Float = 0f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig

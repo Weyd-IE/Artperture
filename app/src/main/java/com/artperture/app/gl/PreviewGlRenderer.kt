@@ -35,6 +35,7 @@ class PreviewGlRenderer(
     private var overlayQuad: GlTextureUtils.FullscreenQuad? = null
     private val stageTexCache = LinkedHashMap<String, StageGlTextures>()
     private var sourceTexId: Int = 0
+    private var secondaryTexId: Int = 0
     private var maskTexId: Int = 0
     private var overlayMaskTexId: Int = 0
     private var layerMapTexId: Int = 0
@@ -46,6 +47,9 @@ class PreviewGlRenderer(
     private val stateLock = Any()
     private var currentBitmap: Bitmap? = null
     private var pendingBitmapUpdate: Boolean = false
+
+    private var currentSecondaryBitmap: Bitmap? = null
+    private var pendingSecondaryBitmapUpdate: Boolean = false
 
     private var pendingMaskUpdate: Boolean = false
     private var pendingMask: MaskData? = null
@@ -80,10 +84,32 @@ class PreviewGlRenderer(
     @Volatile
     private var overlayAlpha: Float = 0.45f
 
+    @Volatile
+    private var zoomScale: Float = 1f
+
+    @Volatile
+    private var panNormX: Float = 0f
+
+    @Volatile
+    private var panNormY: Float = 0f
+
+    fun setZoomPan(scale: Float, panX: Float, panY: Float) {
+        zoomScale = scale.coerceIn(1f, 5f)
+        panNormX = panX
+        panNormY = panY
+    }
+
     fun setBitmap(bitmap: Bitmap?) {
         synchronized(stateLock) {
             currentBitmap = bitmap
             pendingBitmapUpdate = true
+        }
+    }
+
+    fun setSecondaryBitmap(bitmap: Bitmap?) {
+        synchronized(stateLock) {
+            currentSecondaryBitmap = bitmap
+            pendingSecondaryBitmapUpdate = true
         }
     }
 
@@ -145,12 +171,14 @@ class PreviewGlRenderer(
         )
         overlayQuad = GlTextureUtils.FullscreenQuad()
         sourceTexId = 0
+        secondaryTexId = 0
         maskTexId = 0
         overlayMaskTexId = 0
         layerMapTexId = 0
         synchronized(stateLock) {
             // Re-upload retained bitmap & masks after EGL context loss.
             pendingBitmapUpdate = currentBitmap != null
+            pendingSecondaryBitmapUpdate = currentSecondaryBitmap != null
             pendingMaskUpdate = true
             pendingOverlayMaskUpdate = true
             pendingLayerMapUpdate = true
@@ -166,6 +194,8 @@ class PreviewGlRenderer(
     override fun onDrawFrame(gl: GL10?) {
         var uploadBitmap = false
         var nextBitmap: Bitmap? = null
+        var uploadSecondary = false
+        var nextSecondary: Bitmap? = null
         var uploadMask = false
         var nextMask: MaskData? = null
         var uploadOverlayMask = false
@@ -178,6 +208,11 @@ class PreviewGlRenderer(
                 uploadBitmap = true
                 nextBitmap = currentBitmap
                 pendingBitmapUpdate = false
+            }
+            if (pendingSecondaryBitmapUpdate) {
+                uploadSecondary = true
+                nextSecondary = currentSecondaryBitmap
+                pendingSecondaryBitmapUpdate = false
             }
             if (pendingMaskUpdate) {
                 uploadMask = true
@@ -211,6 +246,16 @@ class PreviewGlRenderer(
             }
         }
 
+        if (uploadSecondary) {
+            GlTextureUtils.deleteTexture(secondaryTexId)
+            val secBmp = nextSecondary
+            secondaryTexId = if (secBmp != null && !secBmp.isRecycled) {
+                GlTextureUtils.uploadBitmapTexture(secBmp)
+            } else {
+                0
+            }
+        }
+
         if (uploadMask) {
             GlTextureUtils.deleteTexture(maskTexId)
             val mask = nextMask
@@ -236,13 +281,14 @@ class PreviewGlRenderer(
         val currentPipeline = pipeline ?: return
         if (sourceTexId == 0 || imageWidth <= 0 || imageHeight <= 0) return
 
-        val fitted = computeFittedRect(imageWidth, imageHeight, surfaceWidth, surfaceHeight)
+        val baseFitted = computeFittedRect(imageWidth, imageHeight, surfaceWidth, surfaceHeight)
+        val fitted = applyZoomPan(baseFitted, zoomScale, panNormX, panNormY)
         val vpX = (fitted.left * surfaceWidth).toInt()
         val vpW = (fitted.width * surfaceWidth).toInt().coerceAtLeast(1)
         val vpH = (fitted.height * surfaceHeight).toInt().coerceAtLeast(1)
         // OpenGL viewport Y is from bottom; top-fitted offset converts to bottom-up viewport Y.
         val topPx = (fitted.top * surfaceHeight).toInt()
-        val vpY = (surfaceHeight - topPx - vpH).coerceAtLeast(0)
+        val vpY = surfaceHeight - topPx - vpH
 
         val currentStages = appliedStages
         syncStageTextures(currentStages)
@@ -256,6 +302,7 @@ class PreviewGlRenderer(
                     effects = stage.effects,
                     maskTexId = cachedTex?.maskTexId ?: 0,
                     layerMapTexId = cachedTex?.layerMapTexId ?: 0,
+                    secondaryTexId = secondaryTexId,
                 )
             )
         }
@@ -265,6 +312,7 @@ class PreviewGlRenderer(
                     effects = effects,
                     maskTexId = maskTexId,
                     layerMapTexId = layerMapTexId,
+                    secondaryTexId = secondaryTexId,
                 )
             )
         }
@@ -281,8 +329,8 @@ class PreviewGlRenderer(
             viewportWidth = vpW,
             viewportHeight = vpH,
             tileUvRect = TileUvRect.FULL,
-            fboWidth = vpW,
-            fboHeight = vpH,
+            fboWidth = vpW.coerceAtMost(surfaceWidth.coerceAtLeast(1)),
+            fboHeight = vpH.coerceAtMost(surfaceHeight.coerceAtLeast(1)),
         )
 
         // Preview-only translucent mask tint overlay (never invoked by TiledEglExporter)
@@ -319,6 +367,8 @@ class PreviewGlRenderer(
         synchronized(stateLock) {
             currentBitmap = null
             pendingBitmapUpdate = false
+            currentSecondaryBitmap = null
+            pendingSecondaryBitmapUpdate = false
             pendingMask = null
             pendingMaskUpdate = false
             pendingOverlayMask = null
@@ -329,6 +379,8 @@ class PreviewGlRenderer(
         clearStageTextures()
         GlTextureUtils.deleteTexture(sourceTexId)
         sourceTexId = 0
+        GlTextureUtils.deleteTexture(secondaryTexId)
+        secondaryTexId = 0
         GlTextureUtils.deleteTexture(maskTexId)
         maskTexId = 0
         GlTextureUtils.deleteTexture(overlayMaskTexId)
@@ -417,6 +469,21 @@ class PreviewGlRenderer(
                 val normW = (imgAspect / viewAspect).coerceIn(0f, 1f)
                 NormalizedRect(left = (1f - normW) * 0.5f, top = 0f, width = normW, height = 1f)
             }
+        }
+
+        fun applyZoomPan(
+            base: NormalizedRect,
+            zoom: Float,
+            panX: Float,
+            panY: Float,
+        ): NormalizedRect {
+            val z = zoom.coerceIn(1f, 5f)
+            return NormalizedRect(
+                left = 0.5f + (base.left - 0.5f) * z + panX,
+                top = 0.5f + (base.top - 0.5f) * z + panY,
+                width = base.width * z,
+                height = base.height * z,
+            )
         }
     }
 }

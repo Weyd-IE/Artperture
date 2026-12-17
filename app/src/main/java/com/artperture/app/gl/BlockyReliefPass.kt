@@ -30,6 +30,7 @@ class BlockyReliefPass(context: Context) : RenderPass<BlockyReliefConfig> {
             BlockHeightMode.RANDOM_TILES -> 1
         }
         program.setInt("uHeightMode", heightModeIdx)
+        program.setInt("uLegoStuds", if (config.legoStuds) 1 else 0)
         program.setFloat("uGridDensity", config.gridDensity)
         program.setFloat("uElevation", config.elevation)
         program.setFloat("uShadowDepth", config.shadowDepth)

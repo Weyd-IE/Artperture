@@ -9,6 +9,7 @@ data class RenderStage(
     val effects: List<EffectConfig>,
     val maskTexId: Int = 0,
     val layerMapTexId: Int = 0,
+    val secondaryTexId: Int = 0,
 )
 
 /**
@@ -23,6 +24,13 @@ class ArtPipelineRenderer(context: Context) {
     )
     private val quad = GlTextureUtils.FullscreenQuad()
     private val scratchPool = FboScratchPool()
+    private data class ResolvedPass(
+        val config: EffectConfig,
+        val maskTexId: Int,
+        val layerMapTexId: Int,
+        val secondaryTexId: Int,
+    )
+
     private var whiteFallbackTexId: Int = GlTextureUtils.createWhiteFallbackTexture()
 
     fun requiredHaloPxForStages(stages: List<RenderStage>, fullWidth: Int, fullHeight: Int): Int {
@@ -56,7 +64,7 @@ class ArtPipelineRenderer(context: Context) {
             stages.flatMap { st ->
                 st.effects
                     .filter { it.enabled && it.opacity > 0.001f }
-                    .map { eff -> Triple(eff, st.maskTexId, st.layerMapTexId) }
+                    .map { eff -> ResolvedPass(eff, st.maskTexId, st.layerMapTexId, st.secondaryTexId) }
             }
         }
         val flipY = if (targetFboId == 0) 1f else -1f
@@ -88,14 +96,16 @@ class ArtPipelineRenderer(context: Context) {
         for (i in activePasses.indices) {
             val isFirst = i == 0
             val isLast = i == activePasses.lastIndex
-            val (config, stageMaskTex, stageLayerMapTex) = activePasses[i]
-            val effectiveMaskTexId = if (stageMaskTex != 0) stageMaskTex else whiteFallbackTexId
+            val resolved = activePasses[i]
+            val config = resolved.config
+            val effectiveMaskTexId = if (resolved.maskTexId != 0) resolved.maskTexId else whiteFallbackTexId
 
             if (isLast) {
                 val ctx = PassContext(
                     sourceTexId = currentTexId,
                     maskTexId = effectiveMaskTexId,
-                    depthTexId = stageLayerMapTex,
+                    depthTexId = resolved.layerMapTexId,
+                    secondaryTexId = resolved.secondaryTexId,
                     fullWidth = fullWidth,
                     fullHeight = fullHeight,
                     targetFboId = targetFboId,
@@ -121,7 +131,8 @@ class ArtPipelineRenderer(context: Context) {
                 val ctx = PassContext(
                     sourceTexId = currentTexId,
                     maskTexId = effectiveMaskTexId,
-                    depthTexId = stageLayerMapTex,
+                    depthTexId = resolved.layerMapTexId,
+                    secondaryTexId = resolved.secondaryTexId,
                     fullWidth = fullWidth,
                     fullHeight = fullHeight,
                     targetFboId = intermediate.fboId,

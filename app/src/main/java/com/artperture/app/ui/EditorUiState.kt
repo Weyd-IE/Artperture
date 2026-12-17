@@ -6,6 +6,7 @@ import com.artperture.app.domain.PresetCatalog
 import com.artperture.app.domain.StyleCategory
 import com.artperture.app.io.AppUpdateInfo
 import com.artperture.app.model.AppliedFilterStage
+import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
 import com.artperture.app.model.ConstructivismColorMode
 import com.artperture.app.model.ConstructivismConfig
@@ -14,6 +15,8 @@ import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.JoJoPalette
+import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.JpegQuality
 import com.artperture.app.model.LutGradeConfig
 import com.artperture.app.model.MangaColorMode
@@ -49,6 +52,8 @@ data class EditorUiState(
     val originalWidth: Int = 0,
     val originalHeight: Int = 0,
     val previewBitmap: Bitmap? = null,
+    val shatterBackdropUri: Uri? = null,
+    val shatterBackdropBitmap: Bitmap? = null,
     val isLoadingImage: Boolean = false,
     val activeTab: EditorTab = EditorTab.STYLES,
     val isPanelExpanded: Boolean = true,
@@ -96,6 +101,8 @@ data class EditorUiState(
                 is ConstructivismConfig -> eff.colorMode != ConstructivismColorMode.PHOTO_STRONGEST
                 is CubismConfig -> eff.palette != CubismPalette.PHOTO_SYNTHETIC
                 is MangaConfig -> eff.colorMode != MangaColorMode.COLOR_MANGA
+                is JoJoStyleConfig -> eff.palette != JoJoPalette.ORIGINAL
+                is ArcanePaintConfig -> eff.tealOrangeGrade > 0.001f
                 else -> false
             }
         }
