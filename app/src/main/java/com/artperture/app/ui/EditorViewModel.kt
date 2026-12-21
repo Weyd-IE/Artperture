@@ -17,6 +17,7 @@ import com.artperture.app.io.ExportRepository
 import com.artperture.app.io.ImageDecoderHelper
 import com.artperture.app.io.SafDestinationUnavailableException
 import com.artperture.app.io.SafStorageManager
+import com.artperture.app.io.UpdateCheckResult
 import com.artperture.app.io.UpdateChecker
 import com.artperture.app.io.UserPresetRepository
 import com.artperture.app.ml.ImageMaskGenerator
@@ -136,19 +137,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun checkForUpdatesManually() {
         viewModelScope.launch(Dispatchers.IO) {
-            val update = UpdateChecker.checkForUpdate(
+            val result = UpdateChecker.checkForUpdateDetailed(
                 context = appContext,
                 currentVersion = BuildConfig.VERSION_NAME,
                 forceCheck = true,
             )
             _uiState.update {
-                if (update != null) {
-                    it.copy(
-                        availableUpdate = update,
-                        snackbarMessage = "Update ${update.versionTag} available",
+                when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> it.copy(
+                        availableUpdate = result.update,
+                        snackbarMessage = "Update ${result.update.versionTag} available",
                     )
-                } else {
-                    it.copy(snackbarMessage = "You're up to date (or offline)")
+                    is UpdateCheckResult.UpToDate ->
+                        it.copy(snackbarMessage = "You're on the latest version (${BuildConfig.VERSION_NAME})")
+                    is UpdateCheckResult.Failed ->
+                        it.copy(snackbarMessage = "Update check failed: ${result.reason}")
                 }
             }
         }

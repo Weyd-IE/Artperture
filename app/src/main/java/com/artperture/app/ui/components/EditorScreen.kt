@@ -3,6 +3,7 @@ package com.artperture.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -103,6 +103,8 @@ fun EditorScreen(
                         Text(
                             text = "Artperture",
                             style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (state.displayName.isNotEmpty()) {
                             Text(
@@ -122,32 +124,18 @@ fun EditorScreen(
                             contentDescription = "Open photo",
                         )
                     }
-                    TextButton(onClick = onPickSafFolder) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = "Select output folder",
-                            tint = ArtpertureColors.TextSecondary,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = state.safFolderName ?: "Folder",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (state.safFolderName != null) {
-                                ArtpertureColors.TextPrimary
-                            } else {
-                                ArtpertureColors.AccentAmber
-                            },
-                        )
-                    }
                     if (state.previewBitmap != null) {
                         FilledTonalButton(
                             onClick = onOpenExportSheet,
-                            modifier = Modifier.padding(end = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null)
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                             Spacer(Modifier.width(4.dp))
-                            Text("Export")
+                            Text("Export", maxLines = 1)
                         }
                     }
                     IconButton(onClick = onOpenSettings) {

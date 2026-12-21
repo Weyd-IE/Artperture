@@ -18,6 +18,9 @@
 -keepclassmembers class com.artperture.app.io.UpdateChecker$** {
     *** Companion;
 }
+-keepclasseswithmembers class com.artperture.app.io.UpdateChecker$** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # Keep MediaPipe Tasks Vision JNI classes & reflection entrypoints
 -keep class com.google.mediapipe.** { *; }

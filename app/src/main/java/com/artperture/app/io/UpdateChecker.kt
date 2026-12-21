@@ -13,6 +13,12 @@ data class AppUpdateInfo(
     val releaseNotes: String = "",
 )
 
+sealed interface UpdateCheckResult {
+    data class UpdateAvailable(val update: AppUpdateInfo) : UpdateCheckResult
+    data object UpToDate : UpdateCheckResult
+    data class Failed(val reason: String) : UpdateCheckResult
+}
+
 /**
  * Offline-first passive update checker against GitHub Releases.
  * Silently returns null whenever the device is offline, throttled, or up to date.
@@ -23,8 +29,10 @@ object UpdateChecker {
     private const val PREFS_NAME = "artperture_update_prefs"
     private const val KEY_LAST_CHECK_MS = "last_check_ms"
     private const val KEY_DISMISSED_TAG = "dismissed_tag"
-    private const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L // 12 hours
-    private const val TIMEOUT_MS = 3500
+    private const val KEY_CACHED_TAG = "cached_tag"
+    private const val KEY_CACHED_URL = "cached_url"
+    private const val CHECK_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
+    private const val TIMEOUT_MS = 8000
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -48,23 +56,57 @@ object UpdateChecker {
         context: Context,
         currentVersion: String,
         forceCheck: Boolean = false,
-    ): AppUpdateInfo? {
+    ): AppUpdateInfo? = when (val result = checkForUpdateDetailed(context, currentVersion, forceCheck)) {
+        is UpdateCheckResult.UpdateAvailable -> result.update
+        else -> null
+    }
+
+    fun checkForUpdateDetailed(
+        context: Context,
+        currentVersion: String,
+        forceCheck: Boolean = false,
+    ): UpdateCheckResult {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val elapsed = now - prefs.getLong(KEY_LAST_CHECK_MS, 0L)
-        if (!forceCheck && elapsed in 0L until CHECK_INTERVAL_MS) {
-            return null
-        }
-
-        val body = fetchLatestReleaseJson() ?: return null
-        prefs.edit().putLong(KEY_LAST_CHECK_MS, now).apply()
-
-        val update = parseReleaseIfNewer(body, currentVersion) ?: return null
         val dismissed = prefs.getString(KEY_DISMISSED_TAG, null)
-        if (!forceCheck && dismissed == update.versionTag) {
-            return null
+
+        if (!forceCheck && elapsed in 0L until CHECK_INTERVAL_MS) {
+            val cachedTag = prefs.getString(KEY_CACHED_TAG, null)
+            val cachedUrl = prefs.getString(KEY_CACHED_URL, null)
+            if (cachedTag != null && cachedUrl != null &&
+                isNewerVersion(cachedTag, currentVersion) &&
+                dismissed != cachedTag
+            ) {
+                return UpdateCheckResult.UpdateAvailable(AppUpdateInfo(cachedTag, cachedUrl))
+            }
+            return UpdateCheckResult.UpToDate
         }
-        return update
+
+        val (body, error) = fetchLatestReleaseJson()
+        if (body == null) {
+            return UpdateCheckResult.Failed(error ?: "Offline or unreachable")
+        }
+
+        val update = parseReleaseIfNewer(body, currentVersion)
+        prefs.edit().apply {
+            putLong(KEY_LAST_CHECK_MS, now)
+            if (update != null) {
+                putString(KEY_CACHED_TAG, update.versionTag)
+                putString(KEY_CACHED_URL, update.downloadUrl)
+            } else {
+                remove(KEY_CACHED_TAG)
+                remove(KEY_CACHED_URL)
+            }
+        }.apply()
+
+        if (update == null) {
+            return UpdateCheckResult.UpToDate
+        }
+        if (!forceCheck && dismissed == update.versionTag) {
+            return UpdateCheckResult.UpToDate
+        }
+        return UpdateCheckResult.UpdateAvailable(update)
     }
 
     fun dismissUpdate(context: Context, versionTag: String) {
@@ -75,7 +117,9 @@ object UpdateChecker {
     }
 
     internal fun parseReleaseIfNewer(rawJson: String, currentVersion: String): AppUpdateInfo? {
-        val dto = runCatching { json.decodeFromString<GitHubReleaseDto>(rawJson) }.getOrNull() ?: return null
+        val dto = runCatching {
+            json.decodeFromString(GitHubReleaseDto.serializer(), rawJson)
+        }.getOrNull() ?: return null
         if (dto.draft || dto.prerelease || dto.tagName.isBlank()) return null
         if (!isNewerVersion(dto.tagName, currentVersion)) return null
 
@@ -129,7 +173,7 @@ object UpdateChecker {
         return parsed
     }
 
-    private fun fetchLatestReleaseJson(): String? {
+    private fun fetchLatestReleaseJson(): Pair<String?, String?> {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(RELEASES_LATEST_API).openConnection() as HttpURLConnection).apply {
@@ -139,11 +183,14 @@ object UpdateChecker {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "Artperture-Android")
             }
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } catch (_: Throwable) {
-            // Expected when offline or before first GitHub Release is published
-            null
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                return null to "GitHub returned HTTP $code"
+            }
+            conn.inputStream.bufferedReader().use { it.readText() } to null
+        } catch (t: Throwable) {
+            // Expected when offline or timed out
+            null to (t.javaClass.simpleName)
         } finally {
             conn?.disconnect()
         }
