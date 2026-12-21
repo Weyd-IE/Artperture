@@ -2,6 +2,9 @@ package com.artperture.app.domain
 
 import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.AsciiCharset
+import com.artperture.app.model.AsciiColorMode
+import com.artperture.app.model.AsciiMatrixConfig
 import com.artperture.app.model.BlockHeightMode
 import com.artperture.app.model.BlockyReliefConfig
 import com.artperture.app.model.CelAnime90sConfig
@@ -20,8 +23,10 @@ import com.artperture.app.model.CyberpsychosisConfig
 import com.artperture.app.model.CyberpsychosisPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.FrozenWindowConfig
 import com.artperture.app.model.ImpactFrameStyle
 import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.JoJoPalette
 import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.KuwaharaConfig
@@ -37,6 +42,7 @@ import com.artperture.app.model.PortalRippleConfig
 import com.artperture.app.model.PortalRippleMode
 import com.artperture.app.model.PortalShapeMode
 import com.artperture.app.model.Ps1RetroConfig
+import com.artperture.app.model.RainWindowConfig
 import com.artperture.app.model.SandevistanConfig
 import com.artperture.app.model.SandevistanGradientPreset
 import com.artperture.app.model.ShatterImpactPoint
@@ -45,9 +51,13 @@ import com.artperture.app.model.ShatteredGlassMode
 import com.artperture.app.model.SingularityAnchor
 import com.artperture.app.model.SingularityConfig
 import com.artperture.app.model.SlashLine
+import com.artperture.app.model.SlitScanConfig
+import com.artperture.app.model.SlitScanDirection
+import com.artperture.app.model.SlitScanMode
 import com.artperture.app.model.SpatialSlashConfig
 import com.artperture.app.model.SpiderVerseConfig
 import com.artperture.app.model.StainedGlassConfig
+import com.artperture.app.model.TileProportionMode
 import com.artperture.app.model.VortexSwirlConfig
 
 enum class StyleCategory(val label: String) {
@@ -95,6 +105,11 @@ object PresetCatalog {
     const val STYLE_CEL_COMIC = "cel_comic"
     const val STYLE_SPIDERVERSE = "spiderverse"
     const val STYLE_ARCANE = "arcane_paint"
+    const val STYLE_SLIT_SCAN = "slit_scan"
+    const val STYLE_RAIN_WINDOW = "rain_window"
+    const val STYLE_FROZEN_WINDOW = "frozen_window"
+    const val STYLE_ASCII_MATRIX = "ascii_matrix"
+    const val STYLE_INTERACTIVE_TILES = "interactive_tiles"
 
     val styles: List<StyleDescriptor> = listOf(
         StyleDescriptor(STYLE_VORTEX_SWIRL, "Sunset Swirls", StyleCategory.DISTORTION),
@@ -105,9 +120,13 @@ object PresetCatalog {
         StyleDescriptor(STYLE_PORTAL_RIPPLE, "Portal Ripple", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_MIRROR_DIMENSION, "Mirror Dimension", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_MIRROR_KALEIDOSCOPE, "Mirror Kaleidoscope", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_SLIT_SCAN, "Slit-Scan", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_RAIN_WINDOW, "Rain Window", StyleCategory.DISTORTION),
+        StyleDescriptor(STYLE_FROZEN_WINDOW, "Frozen Window", StyleCategory.DISTORTION),
         StyleDescriptor(STYLE_SANDEVISTAN, "Sandevistan", StyleCategory.CYBER_VFX),
         StyleDescriptor(STYLE_CYBERPSYCHOSIS, "Cyberpsychosis", StyleCategory.CYBER_VFX),
         StyleDescriptor(STYLE_PS1_RETRO, "PS1 Lo-Fi", StyleCategory.CYBER_VFX),
+        StyleDescriptor(STYLE_ASCII_MATRIX, "ASCII Matrix", StyleCategory.CYBER_VFX),
         StyleDescriptor(STYLE_IMPACT_FRAMES, "Impact Frames", StyleCategory.ANIME_COMIC),
         StyleDescriptor(STYLE_JOJO, "Bizarre Style", StyleCategory.ANIME_COMIC),
         StyleDescriptor(STYLE_CEL_ANIME_90S, "90s Cel Anime", StyleCategory.ANIME_COMIC),
@@ -120,6 +139,7 @@ object PresetCatalog {
         StyleDescriptor(STYLE_POST_IMPRESSIONISM, "Post-Impressionism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_FAUVISM, "Fauvism", StyleCategory.PAINTERLY),
         StyleDescriptor(STYLE_POINTILLISM, "Pointillism", StyleCategory.PAINTERLY),
+        StyleDescriptor(STYLE_INTERACTIVE_TILES, "Interactive Tiles", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_BLOCKY_RELIEF, "Blocky Relief", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_CONSTRUCTIVISM, "Constructivism", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_LOW_POLY, "Low-Poly Facets", StyleCategory.GEOMETRIC),
@@ -1015,6 +1035,209 @@ object PresetCatalog {
                 name = "Teal & Amber",
                 styleId = STYLE_ARCANE,
                 effects = listOf(ArcanePaintConfig(tealOrangeGrade = 0.65f, rimLight = 0.58f)),
+            ),
+            // Slit-Scan (Original photo colors preserved)
+            ArtPreset(
+                id = "slit_scan_ribbon",
+                name = "Ribbon Extrude",
+                styleId = STYLE_SLIT_SCAN,
+                effects = listOf(
+                    SlitScanConfig(
+                        mode = SlitScanMode.EXTRUSION,
+                        direction = SlitScanDirection.VERTICAL,
+                        scanOffset = 0.52f,
+                        slitWidth = 0.12f,
+                        distortion = 0.35f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "slit_scan_time_slice",
+                name = "Time Slice Warp",
+                styleId = STYLE_SLIT_SCAN,
+                effects = listOf(
+                    SlitScanConfig(
+                        mode = SlitScanMode.TIME_SLICE,
+                        direction = SlitScanDirection.HORIZONTAL,
+                        sliceCount = 28,
+                        distortion = 0.65f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "slit_scan_echo",
+                name = "Symmetric Slit",
+                styleId = STYLE_SLIT_SCAN,
+                effects = listOf(
+                    SlitScanConfig(
+                        mode = SlitScanMode.ECHO_SLIT,
+                        direction = SlitScanDirection.VERTICAL,
+                        slitWidth = 0.22f,
+                        sliceCount = 14,
+                        distortion = 0.50f,
+                    )
+                ),
+            ),
+            // Rain-Streaked Window
+            ArtPreset(
+                id = "rain_window_downpour",
+                name = "Heavy Downpour",
+                styleId = STYLE_RAIN_WINDOW,
+                effects = listOf(
+                    RainWindowConfig(
+                        density = 0.62f,
+                        glassFog = 0.52f,
+                        streakLength = 0.68f,
+                        refraction = 0.62f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "rain_window_drizzle",
+                name = "Light Drizzle",
+                styleId = STYLE_RAIN_WINDOW,
+                effects = listOf(
+                    RainWindowConfig(
+                        density = 0.34f,
+                        glassFog = 0.25f,
+                        streakLength = 0.30f,
+                        refraction = 0.48f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "rain_window_steamy",
+                name = "Steamy Night Glass",
+                styleId = STYLE_RAIN_WINDOW,
+                effects = listOf(
+                    RainWindowConfig(
+                        density = 0.64f,
+                        dropletSize = 0.75f,
+                        glassFog = 0.78f,
+                        highlightIntensity = 0.80f,
+                    )
+                ),
+            ),
+            // Frozen Window (iceTint = 0f preserves original colors by default)
+            ArtPreset(
+                id = "frozen_window_pane",
+                name = "Frosted Pane",
+                styleId = STYLE_FROZEN_WINDOW,
+                effects = listOf(
+                    FrozenWindowConfig(
+                        frostDensity = 0.62f,
+                        edgeCreep = 0.50f,
+                        glassBlur = 0.58f,
+                        iceTint = 0f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "frozen_window_hoarfrost",
+                name = "Heavy Hoarfrost",
+                styleId = STYLE_FROZEN_WINDOW,
+                effects = listOf(
+                    FrozenWindowConfig(
+                        frostDensity = 0.82f,
+                        edgeCreep = 0.15f,
+                        crystalScale = 0.72f,
+                        glassBlur = 0.75f,
+                        iceTint = 0f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "frozen_window_frame",
+                name = "Winter Frame",
+                styleId = STYLE_FROZEN_WINDOW,
+                effects = listOf(
+                    FrozenWindowConfig(
+                        frostDensity = 0.75f,
+                        edgeCreep = 0.88f,
+                        crystalSparkle = 0.75f,
+                        iceTint = 0f,
+                    )
+                ),
+            ),
+            // ASCII / Glyph Matrix (ORIGINAL_COLOR preserves photo colors by default)
+            ArtPreset(
+                id = "ascii_color_standard",
+                name = "Color ASCII",
+                styleId = STYLE_ASCII_MATRIX,
+                effects = listOf(
+                    AsciiMatrixConfig(
+                        charset = AsciiCharset.STANDARD,
+                        colorMode = AsciiColorMode.ORIGINAL_COLOR,
+                        gridDensity = 72,
+                        contrast = 1.15f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "ascii_glyph_blocks",
+                name = "Glyph Blocks",
+                styleId = STYLE_ASCII_MATRIX,
+                effects = listOf(
+                    AsciiMatrixConfig(
+                        charset = AsciiCharset.BLOCKS,
+                        colorMode = AsciiColorMode.ORIGINAL_COLOR,
+                        gridDensity = 60,
+                        charSpacing = 0.96f,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "ascii_symbol_matrix",
+                name = "Symbol Matrix",
+                styleId = STYLE_ASCII_MATRIX,
+                effects = listOf(
+                    AsciiMatrixConfig(
+                        charset = AsciiCharset.SYMBOLS,
+                        colorMode = AsciiColorMode.ORIGINAL_COLOR,
+                        gridDensity = 84,
+                        contrast = 1.25f,
+                    )
+                ),
+            ),
+            // Interactive Tiled Filter
+            ArtPreset(
+                id = "interactive_tiles_grid",
+                name = "Photo Tile Grid",
+                styleId = STYLE_INTERACTIVE_TILES,
+                effects = listOf(
+                    InteractiveTilesConfig(
+                        columns = 8,
+                        proportionMode = TileProportionMode.SQUARE_FIT,
+                        showBorders = true,
+                        borderColorArgb = 0xFFFFFFFFL,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "interactive_tiles_fine",
+                name = "Fine Mosaic Grid",
+                styleId = STYLE_INTERACTIVE_TILES,
+                effects = listOf(
+                    InteractiveTilesConfig(
+                        columns = 11,
+                        proportionMode = TileProportionMode.SQUARE_FIT,
+                        gutterWidth = 0.014f,
+                        showBorders = true,
+                        borderColorArgb = 0xFFFFFFFFL,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "interactive_tiles_borderless",
+                name = "Borderless Collage",
+                styleId = STYLE_INTERACTIVE_TILES,
+                effects = listOf(
+                    InteractiveTilesConfig(
+                        columns = 6,
+                        proportionMode = TileProportionMode.SQUARE_FIT,
+                        showBorders = false,
+                    )
+                ),
             ),
         )
     }

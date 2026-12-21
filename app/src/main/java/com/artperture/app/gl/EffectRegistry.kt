@@ -2,6 +2,7 @@ package com.artperture.app.gl
 
 import android.content.Context
 import com.artperture.app.model.ArcanePaintConfig
+import com.artperture.app.model.AsciiMatrixConfig
 import com.artperture.app.model.BlockyReliefConfig
 import com.artperture.app.model.CelAnime90sConfig
 import com.artperture.app.model.CelComicConfig
@@ -11,7 +12,9 @@ import com.artperture.app.model.CubismConfig
 import com.artperture.app.model.CyberpsychosisConfig
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.FrozenWindowConfig
 import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
@@ -22,9 +25,11 @@ import com.artperture.app.model.PhantomThiefConfig
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.PortalRippleConfig
 import com.artperture.app.model.Ps1RetroConfig
+import com.artperture.app.model.RainWindowConfig
 import com.artperture.app.model.SandevistanConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.model.SingularityConfig
+import com.artperture.app.model.SlitScanConfig
 import com.artperture.app.model.SpatialSlashConfig
 import com.artperture.app.model.SpiderVerseConfig
 import com.artperture.app.model.StainedGlassConfig
@@ -68,6 +73,11 @@ class EffectRegistry(private val context: Context) {
                 is CelComicConfig -> CelComicPass(context)
                 is SpiderVerseConfig -> SpiderVersePass(context)
                 is ArcanePaintConfig -> ArcanePaintPass(context)
+                is SlitScanConfig -> SlitScanPass(context)
+                is RainWindowConfig -> RainWindowPass(context)
+                is FrozenWindowConfig -> FrozenWindowPass(context)
+                is AsciiMatrixConfig -> AsciiMatrixPass(context)
+                is InteractiveTilesConfig -> InteractiveTilesPass(context, this)
             }
         }
         return pass as RenderPass<T>

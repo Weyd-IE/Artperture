@@ -570,3 +570,169 @@ data class ArcanePaintConfig(
     override val opacity: Float = 1f,
     override val enabled: Boolean = true,
 ) : EffectConfig
+
+// --- Phase 4: Optical Glass, Slit-Scan, ASCII Matrix & Interactive Tiled Filter ---
+
+@Serializable
+enum class SlitScanMode {
+    EXTRUSION,
+    TIME_SLICE,
+    ECHO_SLIT,
+}
+
+@Serializable
+enum class SlitScanDirection {
+    VERTICAL,
+    HORIZONTAL,
+    CUSTOM,
+}
+
+@Serializable
+enum class SlitExtrudeSide {
+    AFTER_SLIT,
+    BEFORE_SLIT,
+    BOTH_SIDES,
+}
+
+@Serializable
+@SerialName("slit_scan")
+data class SlitScanConfig(
+    val mode: SlitScanMode = SlitScanMode.EXTRUSION,
+    val direction: SlitScanDirection = SlitScanDirection.VERTICAL,
+    val angleDeg: Float = 0f,
+    val scanOffset: Float = 0.50f,
+    val slitWidth: Float = 0.16f,
+    val distortion: Float = 0.55f,
+    val sliceCount: Int = 24,
+    val extrudeSide: SlitExtrudeSide = SlitExtrudeSide.AFTER_SLIT,
+    val edgeSoftness: Float = 0.12f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("rain_window")
+data class RainWindowConfig(
+    val density: Float = 0.58f,
+    val dropletSize: Float = 0.55f,
+    val streakLength: Float = 0.62f,
+    val glassFog: Float = 0.50f,
+    val refraction: Float = 0.60f,
+    val highlightIntensity: Float = 0.65f,
+    val variation: Float = 0.70f,
+    val flowPhase: Float = 0f,
+    val animatePreview: Boolean = false,
+    val seed: Int = 19,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+@SerialName("frozen_window")
+data class FrozenWindowConfig(
+    val frostDensity: Float = 0.62f,
+    val crystalScale: Float = 0.55f,
+    val edgeCreep: Float = 0.50f,
+    val glassBlur: Float = 0.58f,
+    val iceRefraction: Float = 0.52f,
+    val crystalSparkle: Float = 0.60f,
+    val iceTint: Float = 0f,
+    val seed: Int = 29,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class AsciiCharset {
+    STANDARD,
+    BLOCKS,
+    NUMBERS,
+    SYMBOLS,
+    MATRIX,
+    CUSTOM,
+}
+
+@Serializable
+enum class AsciiColorMode {
+    ORIGINAL_COLOR,
+    MONO_GREEN,
+    PAPER_INK,
+    CUSTOM_TINT,
+}
+
+@Serializable
+@SerialName("ascii_matrix")
+data class AsciiMatrixConfig(
+    val charset: AsciiCharset = AsciiCharset.STANDARD,
+    val customChars: String = " .:-=+*#%@",
+    val autoSortCustom: Boolean = true,
+    val gridDensity: Int = 68,
+    val charSpacing: Float = 0.88f,
+    val contrast: Float = 1.15f,
+    val brightnessBias: Float = 0f,
+    val variation: Float = 0f,
+    val invertRamp: Boolean = false,
+    val colorMode: AsciiColorMode = AsciiColorMode.ORIGINAL_COLOR,
+    val glyphColorArgb: Long = 0xFF22C55EL,
+    val backgroundColorArgb: Long = 0xFF0A0D0EL,
+    val backgroundPhotoMix: Float = 0.12f,
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig
+
+@Serializable
+enum class TileTreatment {
+    ORIGINAL,
+    FLAT_COLOR,
+    FILTER,
+}
+
+@Serializable
+enum class TileProportionMode {
+    SQUARE_FIT,
+    CUSTOM_GRID,
+}
+
+@Serializable
+enum class TileFilterKind(val label: String, val isExternalTier2: Boolean = false) {
+    MONOCHROME("B&W"),
+    COOL_MINT("Mint"),
+    LAVENDER_TINT("Lavender"),
+    EMERALD_TINT("Emerald"),
+    WARM_SEPIA("Sepia"),
+    NEGATIVE("Negative"),
+    POSTERIZE("Posterize"),
+    HALFTONE("Halftone"),
+    PIXELATE("Pixelate"),
+    INK_SKETCH("Ink Sketch"),
+    MANGA_PRESET("Manga", isExternalTier2 = true),
+    PS1_PRESET("PS1 Lo-Fi", isExternalTier2 = true),
+    CEL_ANIME_PRESET("90s Anime", isExternalTier2 = true),
+    SPIDERVERSE_PRESET("Print", isExternalTier2 = true),
+    STAINED_GLASS_PRESET("Stained", isExternalTier2 = true),
+}
+
+@Serializable
+data class TileCellState(
+    val treatment: TileTreatment = TileTreatment.ORIGINAL,
+    val flatColorArgb: Long = 0xFFFFFFFFL,
+    val filterKind: TileFilterKind = TileFilterKind.MONOCHROME,
+    val filterStrength: Float = 1f,
+)
+
+@Serializable
+@SerialName("interactive_tiles")
+data class InteractiveTilesConfig(
+    val columns: Int = 8,
+    val rows: Int = 6,
+    val proportionMode: TileProportionMode = TileProportionMode.SQUARE_FIT,
+    val gutterWidth: Float = 0.018f,
+    val showBorders: Boolean = true,
+    val borderColorArgb: Long = 0xFFFFFFFFL,
+    val defaultFlatColorArgb: Long = 0xFFFFFFFFL,
+    val defaultFilterKind: TileFilterKind = TileFilterKind.MONOCHROME,
+    val recentColorsArgb: List<Long> = emptyList(),
+    val tiles: Map<String, TileCellState> = emptyMap(),
+    override val opacity: Float = 1f,
+    override val enabled: Boolean = true,
+) : EffectConfig

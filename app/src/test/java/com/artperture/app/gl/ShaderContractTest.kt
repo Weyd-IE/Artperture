@@ -31,7 +31,7 @@ class ShaderContractTest {
             .listFiles { f -> f.isFile && f.name.endsWith("_frag.glsl") }
             ?.map { it.name }
             .orEmpty()
-        assertEquals(32, fragFiles.size)
+        assertEquals(38, fragFiles.size)
 
         val requiredTokens = listOf(
             "#version 300 es",
@@ -98,6 +98,12 @@ class ShaderContractTest {
             "cel_comic_frag.glsl" to listOf("uInkWeight", "uColorBands", "uHatchShadows", "uSaturationPreserve"),
             "spiderverse_frag.glsl" to listOf("uCmykOffset", "uBenDayScale", "uShadowHatch", "uInkOutline"),
             "arcane_paint_frag.glsl" to listOf("uTensorTex", "uBrushRadius", "uEdgeCrispness", "uCanvasGrain", "uRimLight", "uTealOrangeGrade"),
+            "slit_scan_frag.glsl" to listOf("uMode", "uAngleRad", "uScanOffset", "uSlitWidth", "uDistortion", "uSliceCount", "uExtrudeSide", "uEdgeSoftness"),
+            "glass_blur_frag.glsl" to listOf("uBlurDir", "uBlurRadius"),
+            "rain_window_frag.glsl" to listOf("uBlurredTex", "uHasBlur", "uDensity", "uDropletSize", "uStreakLength", "uGlassFog", "uRefraction", "uHighlightIntensity", "uVariation", "uFlowPhase", "uSeed"),
+            "frozen_window_frag.glsl" to listOf("uBlurredTex", "uHasBlur", "uFrostDensity", "uCrystalScale", "uEdgeCreep", "uGlassBlur", "uIceRefraction", "uCrystalSparkle", "uIceTint", "uSeed"),
+            "ascii_matrix_frag.glsl" to listOf("uGlyphAtlasTex", "uGlyphCount", "uGridCols", "uCharSpacing", "uContrast", "uBrightnessBias", "uVariation", "uInvertRamp", "uColorMode", "uGlyphColor", "uBgColor", "uBgPhotoMix"),
+            "interactive_tiles_frag.glsl" to listOf("uTileMetaTex", "uTileColorTex", "uSlotTex0", "uSlotTex1", "uSlotTex2", "uGridDims", "uGutterWidth", "uShowBorders", "uBorderColor"),
         )
         checks.forEach { (file, uniforms) ->
             val src = readShader(file)

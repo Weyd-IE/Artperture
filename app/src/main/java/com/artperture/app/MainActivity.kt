@@ -29,6 +29,7 @@ import com.artperture.app.ui.MaskTool
 import com.artperture.app.ui.components.AboutScreen
 import com.artperture.app.ui.components.CanvasExtraCallbacks
 import com.artperture.app.ui.components.EditorScreen
+import com.artperture.app.ui.components.InteractiveTilesCallbacks
 import com.artperture.app.ui.components.SettingsScreen
 import com.artperture.app.ui.components.WorkspaceCallbacks
 import com.artperture.app.ui.theme.ArtpertureTheme
@@ -227,6 +228,29 @@ class MainActivity : ComponentActivity() {
                         onCancelPolygon = viewModel::cancelPolygon,
                         onUndoMaskEdit = viewModel::undoMaskEdit,
                         onResetMaskToPreset = viewModel::resetActiveMaskToPreset,
+                        interactiveTilesCallbacks = InteractiveTilesCallbacks(
+                            onToggleSelectOnly = viewModel::toggleTileTapSelectOnly,
+                            onUndoTile = viewModel::undoTileEdit,
+                            onRedoTile = viewModel::redoTileEdit,
+                            onSetTileTreatment = viewModel::setSelectedTileTreatment,
+                            onSetTileFlatColor = viewModel::setSelectedTileFlatColor,
+                            onSetTileFilterKind = viewModel::setSelectedTileFilterKind,
+                            onSetTileFilterStrength = viewModel::setSelectedTileFilterStrength,
+                            onResetSelectedTile = viewModel::resetSelectedTile,
+                            onFillUneditedTiles = viewModel::fillUneditedTiles,
+                            onResetAllTiles = viewModel::resetAllTiles,
+                            onUpdateGrid = { cols, rows, mode, showBorders, gutter, borderCol, opacity ->
+                                viewModel.updateInteractiveTilesGrid(
+                                    columns = cols,
+                                    rows = rows,
+                                    proportionMode = mode,
+                                    showBorders = showBorders,
+                                    gutterWidth = gutter,
+                                    borderColorArgb = borderCol,
+                                    opacity = opacity,
+                                )
+                            },
+                        ),
                     )
                 }
 
@@ -246,6 +270,9 @@ class MainActivity : ComponentActivity() {
                         onMoveSingularityAnchor = viewModel::moveSingularityAnchor,
                         onRemoveSingularityAnchor = viewModel::removeSingularityAnchor,
                         onMoveCenterHandle = viewModel::moveCenterHandle,
+                        onUpdateSlitScan = viewModel::updateSlitScanFromCanvas,
+                        onTapInteractiveTile = viewModel::onTapInteractiveTile,
+                        onRainAnimOffsetUpdated = viewModel::onRainAnimOffsetUpdated,
                     )
                 }
 

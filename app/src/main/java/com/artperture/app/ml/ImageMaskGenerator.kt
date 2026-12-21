@@ -2,6 +2,9 @@ package com.artperture.app.ml
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
+import com.artperture.app.BuildConfig
 import com.artperture.app.domain.AnchorWeightProvider
 import com.artperture.app.domain.MaskProcessor
 import com.artperture.app.model.MaskData
@@ -14,7 +17,7 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.nio.ByteBuffer
-import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -124,10 +127,8 @@ class ImageMaskGenerator(private val context: Context) {
             return existing
         }
 
-        val longEdge = maxOf(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
-        val scale = (MASK_MAX_LONG_EDGE.toFloat() / longEdge.toFloat()).coerceAtMost(1f)
-        val w = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(16)
-        val h = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(16)
+        val tStart = SystemClock.elapsedRealtime()
+        val (w, h) = getMaskDimensions(sourceBitmap)
 
         val scaled = if (w == sourceBitmap.width && h == sourceBitmap.height) {
             sourceBitmap
@@ -135,32 +136,84 @@ class ImageMaskGenerator(private val context: Context) {
             Bitmap.createScaledBitmap(sourceBitmap, w, h, true)
         }
 
-        val argb = IntArray(w * h)
-        scaled.getPixels(argb, 0, w, 0, 0, w, h)
-
-        val selfieSubj = runSubjectInference(getOrCreateSelfieSegmenter(), argb, w, h)
-        val deeplabSubj = runSubjectInference(getOrCreateDeeplabSegmenter(), argb, w, h)
-
         val total = w * h
-        val mlSubject = FloatArray(total) { i ->
-            maxOf(selfieSubj?.getOrNull(i) ?: 0f, deeplabSubj?.getOrNull(i) ?: 0f)
+        val argb = IntArray(total)
+        scaled.getPixels(argb, 0, w, 0, 0, w, h)
+        val luma = MaskProcessor.computeLuma(argb)
+        val tPrep = SystemClock.elapsedRealtime()
+
+        // Keep TFLite inference at <=256px while refining masks on the 384px luminance guide.
+        val mlImage = buildMlInputImage(scaled, w, h)
+        var tSelfieMs = 0L
+        var tDeeplabMs = 0L
+        var deeplabSkipped = false
+        val selfieSubj: FloatArray?
+        val deeplabSubj: FloatArray?
+        try {
+            val ts0 = SystemClock.elapsedRealtime()
+            selfieSubj = runSubjectInference(getOrCreateSelfieSegmenter(), mlImage, w, h)
+            tSelfieMs = SystemClock.elapsedRealtime() - ts0
+
+            val skipDeeplab = isConfidentPortrait(selfieSubj, total)
+            deeplabSkipped = skipDeeplab
+            deeplabSubj = if (skipDeeplab) {
+                null
+            } else {
+                val td0 = SystemClock.elapsedRealtime()
+                val rawDeeplab = runSubjectInference(getOrCreateDeeplabSegmenter(), mlImage, w, h)
+                tDeeplabMs = SystemClock.elapsedRealtime() - td0
+                rawDeeplab?.let { MaskProcessor.removeSmallIslands(it, w, h) }
+            }
+        } finally {
+            if (mlImage != null) runCatching { mlImage.close() }
+        }
+
+        val mlSubject = when {
+            selfieSubj != null && deeplabSubj != null ->
+                FloatArray(total) { i -> maxOf(selfieSubj[i], deeplabSubj[i]) }
+            selfieSubj != null -> selfieSubj
+            deeplabSubj != null -> deeplabSubj
+            else -> FloatArray(total)
         }
         val mlActiveCount = mlSubject.count { it > 0.45f }
 
+        val tSky0 = SystemClock.elapsedRealtime()
         val roughBg = FloatArray(total) { i -> (1f - mlSubject[i]).coerceIn(0f, 1f) }
-        val skyMask = MaskProcessor.buildSkyMask(argb, w, h, roughBg)
-        val saliency = MaskProcessor.buildBorderContrastSaliencyMask(argb, w, h, skyMask)
+        val rawSkyMask = MaskProcessor.buildSkyMask(argb, w, h, roughBg, luma)
+        val tSkyMs = SystemClock.elapsedRealtime() - tSky0
 
-        val subjectMask = if (mlActiveCount >= (total * 0.03f).roundToInt()) {
+        val rawSubjectMask = if (mlActiveCount >= (total * 0.03f).roundToInt()) {
             mlSubject
         } else {
-            saliency
+            MaskProcessor.buildBorderContrastSaliencyMask(argb, w, h, rawSkyMask, luma)
         }
-        val foregroundMask = MaskProcessor.buildForegroundMask(argb, w, h, subjectMask, skyMask)
+
+        val tGuide0 = SystemClock.elapsedRealtime()
+        val subjectMask = MaskProcessor.guidedFilterMask(rawSubjectMask, luma, w, h, radius = 4, eps = 0.008f)
+        val skyMask = MaskProcessor.guidedFilterMask(rawSkyMask, luma, w, h, radius = 4, eps = 0.01f)
+        for (i in 0 until total) {
+            // Prevent guided sky smoothing from bleeding back onto confident subject edges
+            if (subjectMask[i] > 0.5f) {
+                skyMask[i] *= (1f - subjectMask[i]).coerceIn(0f, 1f)
+            }
+        }
+        val tGuideMs = SystemClock.elapsedRealtime() - tGuide0
+
+        val foregroundMask = MaskProcessor.buildForegroundMask(argb, w, h, subjectMask, skyMask, luma)
         val backgroundMask = MaskProcessor.buildBackgroundMask(subjectMask, foregroundMask, skyMask)
 
         if (scaled !== sourceBitmap && !scaled.isRecycled) {
             scaled.recycle()
+        }
+
+        if (BuildConfig.DEBUG) {
+            val tTotal = SystemClock.elapsedRealtime() - tStart
+            Log.d(
+                PERF_TAG,
+                "mask=${w}x${h} total=${tTotal}ms prep=${tPrep - tStart}ms " +
+                    "selfie=${tSelfieMs}ms deeplab=${if (deeplabSkipped) "skipped" else "${tDeeplabMs}ms"} " +
+                    "sky=${tSkyMs}ms guide=${tGuideMs}ms",
+            )
         }
 
         return CachedMasks(
@@ -175,84 +228,148 @@ class ImageMaskGenerator(private val context: Context) {
         ).also { cache = it }
     }
 
+    private fun isConfidentPortrait(selfieMask: FloatArray?, total: Int): Boolean {
+        if (selfieMask == null || total <= 0) return false
+        var activeCount = 0
+        var activeSum = 0f
+        for (i in 0 until total) {
+            val v = selfieMask[i]
+            if (v > 0.55f) {
+                activeCount++
+                activeSum += v
+            }
+        }
+        val coverage = activeCount.toFloat() / total.toFloat()
+        if (coverage < SELFIE_SKIP_DEEPLAB_COVERAGE) return false
+        val meanConf = activeSum / activeCount
+        return meanConf >= SELFIE_SKIP_DEEPLAB_CONFIDENCE
+    }
+
+    private fun buildMlInputImage(guideBitmap: Bitmap, guideW: Int, guideH: Int): MPImage? {
+        if (released || guideW <= 0 || guideH <= 0) return null
+        return runCatching {
+            val longEdge = maxOf(guideW, guideH)
+            val scale = (ML_INPUT_MAX_LONG_EDGE.toFloat() / longEdge.toFloat()).coerceAtMost(1f)
+            val mlW = (guideW * scale).roundToInt().coerceAtLeast(16)
+            val mlH = (guideH * scale).roundToInt().coerceAtLeast(16)
+            val mlBmp = if (mlW == guideW && mlH == guideH) {
+                guideBitmap
+            } else {
+                Bitmap.createScaledBitmap(guideBitmap, mlW, mlH, true)
+            }
+            try {
+                val pxCount = mlW * mlH
+                val pixels = IntArray(pxCount)
+                mlBmp.getPixels(pixels, 0, mlW, 0, 0, mlW, mlH)
+                val rgbaBuffer = ByteBuffer.allocateDirect(pxCount * 4)
+                for (i in 0 until pxCount) {
+                    val px = pixels[i]
+                    rgbaBuffer.put(((px ushr 16) and 0xFF).toByte())
+                    rgbaBuffer.put(((px ushr 8) and 0xFF).toByte())
+                    rgbaBuffer.put((px and 0xFF).toByte())
+                    rgbaBuffer.put(((px ushr 24) and 0xFF).toByte())
+                }
+                rgbaBuffer.rewind()
+                ByteBufferImageBuilder(rgbaBuffer, mlW, mlH, MPImage.IMAGE_FORMAT_RGBA).build()
+            } finally {
+                if (mlBmp !== guideBitmap && !mlBmp.isRecycled) {
+                    mlBmp.recycle()
+                }
+            }
+        }.getOrNull()
+    }
+
     private fun runSubjectInference(
         segmenter: ImageSegmenter?,
-        argbPixels: IntArray,
-        w: Int,
-        h: Int,
+        mpImage: MPImage?,
+        outW: Int,
+        outH: Int,
     ): FloatArray? {
-        if (segmenter == null || released || w <= 0 || h <= 0 || argbPixels.size < w * h) return null
+        if (segmenter == null || mpImage == null || released || outW <= 0 || outH <= 0) return null
         return runCatching {
-            val rgbaBuffer = ByteBuffer.allocateDirect(w * h * 4)
-            for (i in 0 until w * h) {
-                val px = argbPixels[i]
-                rgbaBuffer.put(((px ushr 16) and 0xFF).toByte())
-                rgbaBuffer.put(((px ushr 8) and 0xFF).toByte())
-                rgbaBuffer.put((px and 0xFF).toByte())
-                rgbaBuffer.put(((px ushr 24) and 0xFF).toByte())
-            }
-            rgbaBuffer.rewind()
-            val mpImage = ByteBufferImageBuilder(rgbaBuffer, w, h, MPImage.IMAGE_FORMAT_RGBA).build()
-            try {
-                val result = segmenter.segment(mpImage)
-                val confMasks = result.confidenceMasks().orElse(emptyList())
-                when {
-                    confMasks.size >= 2 -> extractMaskFloats(confMasks[0], w, h, invert = true)
-                    confMasks.size == 1 -> extractMaskFloats(confMasks[0], w, h, invert = false)
-                    else -> {
-                        val catOpt = result.categoryMask()
-                        if (catOpt.isPresent) extractCategorySubject(catOpt.get(), w, h) else null
-                    }
+            val result = segmenter.segment(mpImage)
+            val confMasks = result.confidenceMasks().orElse(emptyList())
+            when {
+                confMasks.size >= 2 -> extractMaskFloats(confMasks[0], outW, outH, invert = true)
+                confMasks.size == 1 -> extractMaskFloats(confMasks[0], outW, outH, invert = false)
+                else -> {
+                    val catOpt = result.categoryMask()
+                    if (catOpt.isPresent) extractCategorySubject(catOpt.get(), outW, outH) else null
                 }
-            } finally {
-                runCatching { mpImage.close() }
             }
         }.getOrNull()
     }
 
     private fun extractCategorySubject(mpMask: MPImage, expectedW: Int, expectedH: Int): FloatArray? {
-        if (mpMask.width <= 0 || mpMask.height <= 0) return null
+        val srcW = mpMask.width
+        val srcH = mpMask.height
+        if (srcW <= 0 || srcH <= 0) return null
         val buffer = ByteBufferExtractor.extract(mpMask)
-        val rawSize = mpMask.width * mpMask.height
+        val rawSize = srcW * srcH
         if (buffer.remaining() < rawSize) return null
         val raw = ByteArray(rawSize)
         buffer.get(raw)
 
-        val out = FloatArray(expectedW * expectedH)
-        for (y in 0 until expectedH) {
-            val sy = (y * mpMask.height / expectedH).coerceIn(0, mpMask.height - 1)
-            for (x in 0 until expectedW) {
-                val sx = (x * mpMask.width / expectedW).coerceIn(0, mpMask.width - 1)
-                val cat = raw[sy * mpMask.width + sx].toInt() and 0xFF
-                out[y * expectedW + x] = if (cat > 0) 1f else 0f
-            }
-        }
-        return out
+        val floats = FloatArray(rawSize) { i -> if ((raw[i].toInt() and 0xFF) > 0) 1f else 0f }
+        if (srcW == expectedW && srcH == expectedH) return floats
+        return bilinearResize(floats, srcW, srcH, expectedW, expectedH)
     }
 
     private fun extractMaskFloats(mpMask: MPImage, expectedW: Int, expectedH: Int, invert: Boolean): FloatArray? {
-        if (mpMask.width <= 0 || mpMask.height <= 0) return null
+        val srcW = mpMask.width
+        val srcH = mpMask.height
+        if (srcW <= 0 || srcH <= 0) return null
         val buffer = ByteBufferExtractor.extract(mpMask).asFloatBuffer()
-        val rawSize = mpMask.width * mpMask.height
+        val rawSize = srcW * srcH
         if (buffer.remaining() < rawSize) return null
         val raw = FloatArray(rawSize)
         buffer.get(raw)
 
-        if (mpMask.width == expectedW && mpMask.height == expectedH) {
-            for (i in raw.indices) {
-                val v = raw[i].coerceIn(0f, 1f)
-                raw[i] = if (invert) 1f - v else v
-            }
-            return raw
+        for (i in raw.indices) {
+            val v = raw[i].coerceIn(0f, 1f)
+            raw[i] = if (invert) 1f - v else v
         }
+        if (srcW == expectedW && srcH == expectedH) return raw
+        return bilinearResize(raw, srcW, srcH, expectedW, expectedH)
+    }
 
-        val out = FloatArray(expectedW * expectedH)
-        for (y in 0 until expectedH) {
-            val sy = (y * mpMask.height / expectedH).coerceIn(0, mpMask.height - 1)
-            for (x in 0 until expectedW) {
-                val sx = (x * mpMask.width / expectedW).coerceIn(0, mpMask.width - 1)
-                val v = raw[sy * mpMask.width + sx].coerceIn(0f, 1f)
-                out[y * expectedW + x] = if (invert) 1f - v else v
+    private fun bilinearResize(
+        src: FloatArray,
+        srcW: Int,
+        srcH: Int,
+        dstW: Int,
+        dstH: Int,
+    ): FloatArray {
+        val out = FloatArray(dstW * dstH)
+        val scaleX = srcW.toFloat() / dstW.toFloat()
+        val scaleY = srcH.toFloat() / dstH.toFloat()
+        val maxSrcX = srcW - 1
+        val maxSrcY = srcH - 1
+
+        for (y in 0 until dstH) {
+            val fy = ((y + 0.5f) * scaleY - 0.5f).coerceIn(0f, maxSrcY.toFloat())
+            val y0 = floor(fy).toInt()
+            val y1 = (y0 + 1).coerceAtMost(maxSrcY)
+            val wy = fy - y0
+            val wy0 = 1f - wy
+            val row0 = y0 * srcW
+            val row1 = y1 * srcW
+            val outRow = y * dstW
+
+            for (x in 0 until dstW) {
+                val fx = ((x + 0.5f) * scaleX - 0.5f).coerceIn(0f, maxSrcX.toFloat())
+                val x0 = floor(fx).toInt()
+                val x1 = (x0 + 1).coerceAtMost(maxSrcX)
+                val wx = fx - x0
+
+                val v00 = src[row0 + x0]
+                val v10 = src[row0 + x1]
+                val v01 = src[row1 + x0]
+                val v11 = src[row1 + x1]
+
+                val top = v00 + (v10 - v00) * wx
+                val bot = v01 + (v11 - v01) * wx
+                out[outRow + x] = (top * wy0 + bot * wy).coerceIn(0f, 1f)
             }
         }
         return out
@@ -292,8 +409,12 @@ class ImageMaskGenerator(private val context: Context) {
     }
 
     companion object {
+        private const val PERF_TAG = "MaskPerf"
         private const val SELFIE_MODEL_PATH = "models/selfie_segmenter.tflite"
         private const val DEEPLAB_MODEL_PATH = "models/deeplab_v3.tflite"
-        private const val MASK_MAX_LONG_EDGE = 256
+        private const val MASK_MAX_LONG_EDGE = 384
+        private const val ML_INPUT_MAX_LONG_EDGE = 256
+        private const val SELFIE_SKIP_DEEPLAB_COVERAGE = 0.08f
+        private const val SELFIE_SKIP_DEEPLAB_CONFIDENCE = 0.75f
     }
 }

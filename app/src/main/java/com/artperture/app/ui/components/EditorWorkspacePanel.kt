@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Cyclone
 import androidx.compose.material.icons.filled.Delete
@@ -50,9 +52,11 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.Window
 import androidx.compose.material3.AlertDialog
@@ -102,6 +106,7 @@ import com.artperture.app.model.CubismMode
 import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.KuwaharaConfig
 import com.artperture.app.model.LutGradeConfig
 import com.artperture.app.model.MangaColorMode
@@ -242,6 +247,7 @@ data class WorkspaceCallbacks(
     val onCancelPolygon: () -> Unit,
     val onUndoMaskEdit: () -> Unit,
     val onResetMaskToPreset: () -> Unit,
+    val interactiveTilesCallbacks: InteractiveTilesCallbacks,
 )
 
 @Composable
@@ -280,9 +286,7 @@ fun EditorWorkspacePanel(
                         onResetStyle = callbacks.onResetStyle,
                     )
                     EditorTab.ADJUST -> AdjustTabContent(
-                        effects = state.effects,
-                        hasActiveFilter = state.hasActiveFilter,
-                        selectedClothPointIndex = state.selectedClothPointIndex,
+                        state = state,
                         callbacks = callbacks,
                     )
                     EditorTab.LAYERS -> LayersTabContent(
@@ -556,16 +560,22 @@ private fun iconForStyle(styleId: String): ImageVector = when (styleId) {
     PresetCatalog.STYLE_SPIDERVERSE -> Icons.Default.AutoStories
     PresetCatalog.STYLE_PS1_RETRO -> Icons.Default.ViewModule
     PresetCatalog.STYLE_ARCANE -> Icons.Default.Brush
+    PresetCatalog.STYLE_SLIT_SCAN -> Icons.Default.ViewColumn
+    PresetCatalog.STYLE_RAIN_WINDOW -> Icons.Default.WaterDrop
+    PresetCatalog.STYLE_FROZEN_WINDOW -> Icons.Default.AcUnit
+    PresetCatalog.STYLE_ASCII_MATRIX -> Icons.Default.Code
+    PresetCatalog.STYLE_INTERACTIVE_TILES -> Icons.Default.GridView
     else -> Icons.Default.Palette
 }
 
 @Composable
 private fun AdjustTabContent(
-    effects: List<EffectConfig>,
-    hasActiveFilter: Boolean,
-    selectedClothPointIndex: Int,
+    state: EditorUiState,
     callbacks: WorkspaceCallbacks,
 ) {
+    val effects = state.effects
+    val hasActiveFilter = state.hasActiveFilter
+    val selectedClothPointIndex = state.selectedClothPointIndex
     var showAdvanced by remember { mutableStateOf(false) }
 
     Column(
@@ -1069,6 +1079,18 @@ private fun AdjustTabContent(
             effects = effects,
             onMutate = callbacks.onUpdateActiveEffect,
         )
+        effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull()?.let { tilesCfg ->
+            InteractiveTilesControls(
+                config = tilesCfg,
+                selectedTileKey = state.selectedTileKey,
+                tapSelectOnly = state.tileTapSelectOnly,
+                canUndoTile = state.canUndoTile,
+                canRedoTile = state.canRedoTile,
+                imageWidth = state.previewBitmap?.width ?: state.originalWidth,
+                imageHeight = state.previewBitmap?.height ?: state.originalHeight,
+                callbacks = callbacks.interactiveTilesCallbacks,
+            )
+        }
     }
 }
 

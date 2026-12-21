@@ -112,6 +112,41 @@ object GlTextureUtils {
         return texId
     }
 
+    fun uploadR8MipmapTexture(width: Int, height: Int, pixels: ByteArray): Int {
+        require(width > 0 && height > 0 && pixels.size >= width * height) {
+            "Invalid R8 texture dimensions (${width}x${height}, pixels=${pixels.size})"
+        }
+        val texIds = IntArray(1)
+        GLES30.glGenTextures(1, texIds, 0)
+        val texId = texIds[0]
+        if (texId == 0) error("glGenTextures returned 0 for R8 mipmap texture")
+
+        val buffer = ByteBuffer.allocateDirect(width * height).order(ByteOrder.nativeOrder()).apply {
+            put(pixels, 0, width * height)
+            position(0)
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D,
+            0,
+            GLES30.GL_R8,
+            width,
+            height,
+            0,
+            GLES30.GL_RED,
+            GLES30.GL_UNSIGNED_BYTE,
+            buffer,
+        )
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        return texId
+    }
+
     fun uploadLut3DTexture(lut: CubeLut3D): Int {
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)

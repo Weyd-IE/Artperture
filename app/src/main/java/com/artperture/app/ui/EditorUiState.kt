@@ -8,6 +8,8 @@ import com.artperture.app.io.AppUpdateInfo
 import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.AsciiColorMode
+import com.artperture.app.model.AsciiMatrixConfig
 import com.artperture.app.model.ConstructivismColorMode
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.CubismConfig
@@ -15,6 +17,8 @@ import com.artperture.app.model.CubismPalette
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.FrozenWindowConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.JoJoPalette
 import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.JpegQuality
@@ -23,6 +27,7 @@ import com.artperture.app.model.MangaColorMode
 import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskData
+import com.artperture.app.model.TileTreatment
 import kotlin.math.abs
 
 enum class EditorTab(val label: String) {
@@ -60,6 +65,10 @@ data class EditorUiState(
     val appliedStages: List<AppliedFilterStage> = emptyList(),
     val effects: List<EffectConfig> = PresetCatalog.defaultPreset().effects,
     val selectedClothPointIndex: Int = 0,
+    val selectedTileKey: String? = null,
+    val tileTapSelectOnly: Boolean = false,
+    val canUndoTile: Boolean = false,
+    val canRedoTile: Boolean = false,
     val maskConfig: MaskConfig = MaskConfig(),
     val maskData: MaskData? = null,
     val overlayMaskData: MaskData? = null,
@@ -99,6 +108,9 @@ data class EditorUiState(
                 is MangaConfig -> eff.colorMode != MangaColorMode.COLOR_MANGA
                 is JoJoStyleConfig -> eff.palette != JoJoPalette.ORIGINAL
                 is ArcanePaintConfig -> eff.tealOrangeGrade > 0.001f
+                is FrozenWindowConfig -> eff.iceTint > 0.01f
+                is AsciiMatrixConfig -> eff.colorMode != AsciiColorMode.ORIGINAL_COLOR
+                is InteractiveTilesConfig -> eff.tiles.values.any { it.treatment != TileTreatment.ORIGINAL }
                 else -> false
             }
         }

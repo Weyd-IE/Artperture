@@ -31,6 +31,7 @@ data class PassContext(
     val flipY: Float,
     val quad: GlTextureUtils.FullscreenQuad,
     val scratchPool: FboScratchPool,
+    val animTimeSec: Float = 0f,
 ) {
     fun bindCommonUniforms(program: ShaderProgram, opacity: Float) {
         program.use()

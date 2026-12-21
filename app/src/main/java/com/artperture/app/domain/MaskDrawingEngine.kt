@@ -138,7 +138,7 @@ object MaskDrawingEngine {
         }
 
         val blurR = featherPx.roundToInt().coerceIn(0, 4)
-        val finalPoly = if (blurR > 0) boxBlur(polyMask, width, height, blurR) else polyMask
+        val finalPoly = if (blurR > 0) MaskProcessor.boxBlurFloat(polyMask, width, height, blurR) else polyMask
 
         for (i in 0 until total) {
             val m = finalPoly[i].coerceIn(0f, 1f)
@@ -149,32 +149,5 @@ object MaskDrawingEngine {
                 (buffer[i] * (1f - m)).coerceIn(0f, 1f)
             }
         }
-    }
-
-    private fun boxBlur(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val total = input.size
-        val horiz = FloatArray(total)
-        for (y in 0 until height) {
-            val row = y * width
-            for (x in 0 until width) {
-                val x0 = (x - radius).coerceAtLeast(0)
-                val x1 = (x + radius).coerceAtMost(width - 1)
-                var sum = 0f
-                for (xx in x0..x1) sum += input[row + xx]
-                horiz[row + x] = sum / (x1 - x0 + 1)
-            }
-        }
-        val vert = FloatArray(total)
-        for (y in 0 until height) {
-            val y0 = (y - radius).coerceAtLeast(0)
-            val y1 = (y + radius).coerceAtMost(height - 1)
-            val count = (y1 - y0 + 1).toFloat()
-            for (x in 0 until width) {
-                var sum = 0f
-                for (yy in y0..y1) sum += horiz[yy * width + x]
-                vert[y * width + x] = sum / count
-            }
-        }
-        return vert
     }
 }

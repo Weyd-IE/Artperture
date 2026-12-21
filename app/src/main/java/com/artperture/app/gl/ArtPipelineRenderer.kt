@@ -57,6 +57,7 @@ class ArtPipelineRenderer(context: Context) {
         tileUvRect: TileUvRect,
         fboWidth: Int,
         fboHeight: Int,
+        animTimeSec: Float = 0f,
     ) {
         val activePasses = if (bypassEffects) {
             emptyList()
@@ -118,6 +119,7 @@ class ArtPipelineRenderer(context: Context) {
                     flipY = flipY,
                     quad = quad,
                     scratchPool = scratchPool,
+                    animTimeSec = animTimeSec,
                 )
                 renderConfig(ctx, config)
             } else {
@@ -145,6 +147,7 @@ class ArtPipelineRenderer(context: Context) {
                     flipY = -1f,
                     quad = quad,
                     scratchPool = scratchPool,
+                    animTimeSec = animTimeSec,
                 )
                 renderConfig(ctx, config)
                 currentTexId = intermediate.textureId

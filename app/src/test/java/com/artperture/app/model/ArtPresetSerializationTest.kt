@@ -10,7 +10,7 @@ class ArtPresetSerializationTest {
 
     @Test
     fun roundTripAllCatalogPresetsAndStylesPreserveDefaultColors() {
-        assertEquals(29, PresetCatalog.styles.size)
+        assertEquals(34, PresetCatalog.styles.size)
         for (style in PresetCatalog.styles) {
             assertTrue("Missing presets for style ${style.id}", PresetCatalog.presetsForStyle(style.id).isNotEmpty())
         }
@@ -35,6 +35,15 @@ class ArtPresetSerializationTest {
                 }
                 preset.effects.filterIsInstance<CubismConfig>().forEach { c ->
                     assertEquals(CubismPalette.PHOTO_SYNTHETIC, c.palette)
+                }
+                preset.effects.filterIsInstance<FrozenWindowConfig>().forEach { fw ->
+                    assertEquals(0f, fw.iceTint, 1e-4f)
+                }
+                preset.effects.filterIsInstance<AsciiMatrixConfig>().forEach { asc ->
+                    assertEquals(AsciiColorMode.ORIGINAL_COLOR, asc.colorMode)
+                }
+                preset.effects.filterIsInstance<InteractiveTilesConfig>().forEach { itc ->
+                    assertTrue(itc.tiles.isEmpty())
                 }
             }
         }
@@ -93,6 +102,38 @@ class ArtPresetSerializationTest {
                 CelComicConfig(hatchShadows = 0.65f),
                 SpiderVerseConfig(cmykOffset = 0.7f),
                 ArcanePaintConfig(tealOrangeGrade = 0f),
+                SlitScanConfig(
+                    mode = SlitScanMode.TIME_SLICE,
+                    direction = SlitScanDirection.CUSTOM,
+                    angleDeg = 35f,
+                    extrudeSide = SlitExtrudeSide.BOTH_SIDES,
+                ),
+                RainWindowConfig(density = 0.7f, flowPhase = 12.5f, animatePreview = true, seed = 44),
+                FrozenWindowConfig(frostDensity = 0.8f, edgeCreep = 0.7f, iceTint = 0.25f, seed = 77),
+                AsciiMatrixConfig(
+                    charset = AsciiCharset.CUSTOM,
+                    customChars = " .:-=+*#%@",
+                    autoSortCustom = true,
+                    colorMode = AsciiColorMode.CUSTOM_TINT,
+                    glyphColorArgb = 0xFF38BDF8L,
+                ),
+                InteractiveTilesConfig(
+                    columns = 10,
+                    rows = 8,
+                    proportionMode = TileProportionMode.CUSTOM_GRID,
+                    recentColorsArgb = listOf(0xFFFFFFFFL, 0xFFA855F7L),
+                    tiles = mapOf(
+                        "2,3" to TileCellState(
+                            treatment = TileTreatment.FLAT_COLOR,
+                            flatColorArgb = 0xFFA855F7L,
+                        ),
+                        "4,1" to TileCellState(
+                            treatment = TileTreatment.FILTER,
+                            filterKind = TileFilterKind.COOL_MINT,
+                            filterStrength = 0.85f,
+                        ),
+                    ),
+                ),
             ),
             mask = MaskConfig(
                 mode = MaskMode.SUBJECT_ONLY,
@@ -131,6 +172,11 @@ class ArtPresetSerializationTest {
             "cel_comic",
             "spiderverse",
             "arcane_paint",
+            "slit_scan",
+            "rain_window",
+            "frozen_window",
+            "ascii_matrix",
+            "interactive_tiles",
         ).forEach { discriminator ->
             assertTrue("Missing discriminator $discriminator", json.contains("\"type\": \"$discriminator\""))
         }

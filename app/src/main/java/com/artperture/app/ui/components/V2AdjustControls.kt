@@ -15,9 +15,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -34,6 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.artperture.app.model.ArcanePaintConfig
+import com.artperture.app.model.AsciiCharset
+import com.artperture.app.model.AsciiColorMode
+import com.artperture.app.model.AsciiMatrixConfig
 import com.artperture.app.model.CelAnime90sConfig
 import com.artperture.app.model.CelComicConfig
 import com.artperture.app.model.ClothWarpLayerOrder
@@ -41,6 +53,7 @@ import com.artperture.app.model.CurvePoint
 import com.artperture.app.model.CyberpsychosisConfig
 import com.artperture.app.model.CyberpsychosisPalette
 import com.artperture.app.model.EffectConfig
+import com.artperture.app.model.FrozenWindowConfig
 import com.artperture.app.model.ImpactFrameStyle
 import com.artperture.app.model.ImpactFramesConfig
 import com.artperture.app.model.JoJoPalette
@@ -53,9 +66,14 @@ import com.artperture.app.model.PortalRippleConfig
 import com.artperture.app.model.PortalRippleMode
 import com.artperture.app.model.PortalShapeMode
 import com.artperture.app.model.Ps1RetroConfig
+import com.artperture.app.model.RainWindowConfig
 import com.artperture.app.model.SandevistanConfig
 import com.artperture.app.model.SandevistanGradientPreset
 import com.artperture.app.model.SingularityConfig
+import com.artperture.app.model.SlitExtrudeSide
+import com.artperture.app.model.SlitScanConfig
+import com.artperture.app.model.SlitScanDirection
+import com.artperture.app.model.SlitScanMode
 import com.artperture.app.model.SpatialSlashConfig
 import com.artperture.app.model.SpiderVerseConfig
 import com.artperture.app.ui.theme.ArtpertureColors
@@ -695,5 +713,380 @@ fun V2EffectAdjustControls(
         V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
             onMutate { if (it is ArcanePaintConfig) it.copy(opacity = v) else it }
         }
+    }
+
+    effects.filterIsInstance<SlitScanConfig>().firstOrNull()?.let { cfg ->
+        var showAdv by remember { mutableStateOf(false) }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(SlitScanMode.entries, key = { it.name }) { mode ->
+                FilterChip(
+                    selected = cfg.mode == mode,
+                    onClick = { onMutate { if (it is SlitScanConfig) it.copy(mode = mode) else it } },
+                    label = {
+                        Text(
+                            when (mode) {
+                                SlitScanMode.EXTRUSION -> "Ribbon Extrude"
+                                SlitScanMode.TIME_SLICE -> "Time-Slice"
+                                SlitScanMode.ECHO_SLIT -> "Echo Slit"
+                            }
+                        )
+                    },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SlitScanDirection.entries.forEach { dir ->
+                FilterChip(
+                    selected = cfg.direction == dir,
+                    onClick = { onMutate { if (it is SlitScanConfig) it.copy(direction = dir) else it } },
+                    label = {
+                        Text(
+                            when (dir) {
+                                SlitScanDirection.VERTICAL -> "Vertical"
+                                SlitScanDirection.HORIZONTAL -> "Horizontal"
+                                SlitScanDirection.CUSTOM -> "Custom"
+                            }
+                        )
+                    },
+                )
+            }
+        }
+        if (cfg.direction == SlitScanDirection.CUSTOM) {
+            V2Slider("Scan Angle", "${cfg.angleDeg.roundToInt()}°", cfg.angleDeg, 0f..360f) { v ->
+                onMutate { if (it is SlitScanConfig) it.copy(angleDeg = v) else it }
+            }
+        }
+        V2Slider("Scan Position", "${(cfg.scanOffset * 100).roundToInt()}%", cfg.scanOffset, 0.05f..0.95f) { v ->
+            onMutate { if (it is SlitScanConfig) it.copy(scanOffset = v) else it }
+        }
+        V2Slider("Slit Width", "${(cfg.slitWidth * 100).roundToInt()}%", cfg.slitWidth, 0.02f..0.75f) { v ->
+            onMutate { if (it is SlitScanConfig) it.copy(slitWidth = v) else it }
+        }
+        V2Slider("Distortion", "${(cfg.distortion * 100).roundToInt()}%", cfg.distortion, 0f..1f) { v ->
+            onMutate { if (it is SlitScanConfig) it.copy(distortion = v) else it }
+        }
+        V2AdvancedToggle(showAdv) { showAdv = !showAdv }
+        if (showAdv) {
+            if (cfg.mode == SlitScanMode.EXTRUSION) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(SlitExtrudeSide.entries, key = { it.name }) { side ->
+                        FilterChip(
+                            selected = cfg.extrudeSide == side,
+                            onClick = { onMutate { if (it is SlitScanConfig) it.copy(extrudeSide = side) else it } },
+                            label = {
+                                Text(
+                                    when (side) {
+                                        SlitExtrudeSide.AFTER_SLIT -> "After Slit"
+                                        SlitExtrudeSide.BEFORE_SLIT -> "Before Slit"
+                                        SlitExtrudeSide.BOTH_SIDES -> "Both Sides"
+                                    }
+                                )
+                            },
+                        )
+                    }
+                }
+            } else {
+                V2Slider("Sampling Slices", "${cfg.sliceCount}", cfg.sliceCount.toFloat(), 4f..64f) { v ->
+                    onMutate { if (it is SlitScanConfig) it.copy(sliceCount = v.roundToInt()) else it }
+                }
+            }
+            V2Slider("Edge Softness", "${(cfg.edgeSoftness * 100).roundToInt()}%", cfg.edgeSoftness, 0f..1f) { v ->
+                onMutate { if (it is SlitScanConfig) it.copy(edgeSoftness = v) else it }
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is SlitScanConfig) it.copy(opacity = v) else it }
+            }
+        }
+    }
+
+    effects.filterIsInstance<RainWindowConfig>().firstOrNull()?.let { cfg ->
+        var showAdv by remember { mutableStateOf(false) }
+        V2Slider("Rain Density", "${(cfg.density * 100).roundToInt()}%", cfg.density, 0.15f..1f) { v ->
+            onMutate { if (it is RainWindowConfig) it.copy(density = v) else it }
+        }
+        V2Slider("Droplet Size", "${(cfg.dropletSize * 100).roundToInt()}%", cfg.dropletSize, 0.25f..1f) { v ->
+            onMutate { if (it is RainWindowConfig) it.copy(dropletSize = v) else it }
+        }
+        V2Slider("Streak Length", "${(cfg.streakLength * 100).roundToInt()}%", cfg.streakLength, 0f..1f) { v ->
+            onMutate { if (it is RainWindowConfig) it.copy(streakLength = v) else it }
+        }
+        V2Slider("Glass Fog", "${(cfg.glassFog * 100).roundToInt()}%", cfg.glassFog, 0f..1f) { v ->
+            onMutate { if (it is RainWindowConfig) it.copy(glassFog = v) else it }
+        }
+        V2Slider("Refraction", "${(cfg.refraction * 100).roundToInt()}%", cfg.refraction, 0f..1f) { v ->
+            onMutate { if (it is RainWindowConfig) it.copy(refraction = v) else it }
+        }
+        V2AdvancedToggle(showAdv) { showAdv = !showAdv }
+        if (showAdv) {
+            V2Slider("Wet Highlights", "${(cfg.highlightIntensity * 100).roundToInt()}%", cfg.highlightIntensity, 0f..1f) { v ->
+                onMutate { if (it is RainWindowConfig) it.copy(highlightIntensity = v) else it }
+            }
+            V2Slider("Drop Variation", "${(cfg.variation * 100).roundToInt()}%", cfg.variation, 0f..1f) { v ->
+                onMutate { if (it is RainWindowConfig) it.copy(variation = v) else it }
+            }
+            V2Slider("Flow Phase", "${"%.1f".format(cfg.flowPhase)}", cfg.flowPhase, 0f..100f) { v ->
+                onMutate { if (it is RainWindowConfig) it.copy(flowPhase = v) else it }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Animate Rain (Preview)", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextPrimary)
+                Switch(
+                    checked = cfg.animatePreview,
+                    onCheckedChange = { checked ->
+                        onMutate { if (it is RainWindowConfig) it.copy(animatePreview = checked) else it }
+                    },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Seed: ${cfg.seed}", style = MaterialTheme.typography.bodySmall, color = ArtpertureColors.TextSecondary)
+                IconButton(
+                    onClick = {
+                        val nextSeed = (cfg.seed * 1664525 + 1013904223) and 0x7FFF
+                        onMutate { if (it is RainWindowConfig) it.copy(seed = nextSeed) else it }
+                    },
+                ) {
+                    Icon(Icons.Default.Casino, contentDescription = "Randomize rain seed", tint = ArtpertureColors.AccentAmber)
+                }
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is RainWindowConfig) it.copy(opacity = v) else it }
+            }
+        }
+    }
+
+    effects.filterIsInstance<FrozenWindowConfig>().firstOrNull()?.let { cfg ->
+        var showAdv by remember { mutableStateOf(false) }
+        V2Slider("Frost Density", "${(cfg.frostDensity * 100).roundToInt()}%", cfg.frostDensity, 0.15f..1f) { v ->
+            onMutate { if (it is FrozenWindowConfig) it.copy(frostDensity = v) else it }
+        }
+        V2Slider("Crystal Scale", "${(cfg.crystalScale * 100).roundToInt()}%", cfg.crystalScale, 0.20f..1f) { v ->
+            onMutate { if (it is FrozenWindowConfig) it.copy(crystalScale = v) else it }
+        }
+        V2Slider("Edge Creep", "${(cfg.edgeCreep * 100).roundToInt()}%", cfg.edgeCreep, 0f..1f) { v ->
+            onMutate { if (it is FrozenWindowConfig) it.copy(edgeCreep = v) else it }
+        }
+        V2Slider("Glass Blur", "${(cfg.glassBlur * 100).roundToInt()}%", cfg.glassBlur, 0f..1f) { v ->
+            onMutate { if (it is FrozenWindowConfig) it.copy(glassBlur = v) else it }
+        }
+        V2Slider("Ice Refraction", "${(cfg.iceRefraction * 100).roundToInt()}%", cfg.iceRefraction, 0f..1f) { v ->
+            onMutate { if (it is FrozenWindowConfig) it.copy(iceRefraction = v) else it }
+        }
+        V2AdvancedToggle(showAdv) { showAdv = !showAdv }
+        if (showAdv) {
+            V2Slider("Crystal Sparkle", "${(cfg.crystalSparkle * 100).roundToInt()}%", cfg.crystalSparkle, 0f..1f) { v ->
+                onMutate { if (it is FrozenWindowConfig) it.copy(crystalSparkle = v) else it }
+            }
+            V2Slider("Glacial Tint", "${(cfg.iceTint * 100).roundToInt()}%", cfg.iceTint, 0f..1f) { v ->
+                onMutate { if (it is FrozenWindowConfig) it.copy(iceTint = v) else it }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Seed: ${cfg.seed}", style = MaterialTheme.typography.bodySmall, color = ArtpertureColors.TextSecondary)
+                IconButton(
+                    onClick = {
+                        val nextSeed = (cfg.seed * 1664525 + 1013904223) and 0x7FFF
+                        onMutate { if (it is FrozenWindowConfig) it.copy(seed = nextSeed) else it }
+                    },
+                ) {
+                    Icon(Icons.Default.Casino, contentDescription = "Randomize frost seed", tint = ArtpertureColors.AccentAmber)
+                }
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is FrozenWindowConfig) it.copy(opacity = v) else it }
+            }
+        }
+    }
+
+    effects.filterIsInstance<AsciiMatrixConfig>().firstOrNull()?.let { cfg ->
+        var showAdv by remember { mutableStateOf(false) }
+        var showCustomDialog by remember { mutableStateOf(false) }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(AsciiCharset.entries, key = { it.name }) { cs ->
+                FilterChip(
+                    selected = cfg.charset == cs,
+                    onClick = {
+                        onMutate { if (it is AsciiMatrixConfig) it.copy(charset = cs) else it }
+                        if (cs == AsciiCharset.CUSTOM) showCustomDialog = true
+                    },
+                    label = {
+                        Text(
+                            when (cs) {
+                                AsciiCharset.STANDARD -> "Standard"
+                                AsciiCharset.BLOCKS -> "Blocks"
+                                AsciiCharset.NUMBERS -> "Numbers"
+                                AsciiCharset.SYMBOLS -> "Symbols"
+                                AsciiCharset.MATRIX -> "Matrix"
+                                AsciiCharset.CUSTOM -> "Custom"
+                            }
+                        )
+                    },
+                )
+            }
+        }
+        if (cfg.charset == AsciiCharset.CUSTOM) {
+            OutlinedButton(
+                onClick = { showCustomDialog = true },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("  Edit Characters (\"${cfg.customChars.take(16)}\")")
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(AsciiColorMode.entries, key = { it.name }) { cm ->
+                FilterChip(
+                    selected = cfg.colorMode == cm,
+                    onClick = { onMutate { if (it is AsciiMatrixConfig) it.copy(colorMode = cm) else it } },
+                    label = {
+                        Text(
+                            when (cm) {
+                                AsciiColorMode.ORIGINAL_COLOR -> "Original"
+                                AsciiColorMode.MONO_GREEN -> "Matrix"
+                                AsciiColorMode.PAPER_INK -> "Paper Ink"
+                                AsciiColorMode.CUSTOM_TINT -> "Custom"
+                            }
+                        )
+                    },
+                )
+            }
+        }
+
+        V2Slider("Grid Density", "${cfg.gridDensity} cols", cfg.gridDensity.toFloat(), 24f..140f) { v ->
+            onMutate { if (it is AsciiMatrixConfig) it.copy(gridDensity = v.roundToInt()) else it }
+        }
+        V2Slider("Contrast", "${"%.2f".format(cfg.contrast)}x", cfg.contrast, 0.5f..2.2f) { v ->
+            onMutate { if (it is AsciiMatrixConfig) it.copy(contrast = v) else it }
+        }
+        V2Slider("Character Spacing", "${(cfg.charSpacing * 100).roundToInt()}%", cfg.charSpacing, 0.55f..1.15f) { v ->
+            onMutate { if (it is AsciiMatrixConfig) it.copy(charSpacing = v) else it }
+        }
+
+        V2AdvancedToggle(showAdv) { showAdv = !showAdv }
+        if (showAdv) {
+            V2Slider("Brightness Bias", "${(cfg.brightnessBias * 100).roundToInt()}%", cfg.brightnessBias, -0.35f..0.35f) { v ->
+                onMutate { if (it is AsciiMatrixConfig) it.copy(brightnessBias = v) else it }
+            }
+            V2Slider("Character Variation", "${(cfg.variation * 100).roundToInt()}%", cfg.variation, 0f..0.35f) { v ->
+                onMutate { if (it is AsciiMatrixConfig) it.copy(variation = v) else it }
+            }
+            V2Slider("Background Photo Bleed", "${(cfg.backgroundPhotoMix * 100).roundToInt()}%", cfg.backgroundPhotoMix, 0f..0.6f) { v ->
+                onMutate { if (it is AsciiMatrixConfig) it.copy(backgroundPhotoMix = v) else it }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Invert Ramp", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextPrimary)
+                Switch(
+                    checked = cfg.invertRamp,
+                    onCheckedChange = { inv ->
+                        onMutate { if (it is AsciiMatrixConfig) it.copy(invertRamp = inv) else it }
+                    },
+                )
+            }
+            if (cfg.colorMode == AsciiColorMode.CUSTOM_TINT) {
+                ArtColorPickerRow(
+                    label = "Glyph Color",
+                    selectedArgb = cfg.glyphColorArgb,
+                    onSelect = { c ->
+                        onMutate { if (it is AsciiMatrixConfig) it.copy(glyphColorArgb = c) else it }
+                    },
+                )
+            }
+            if (cfg.colorMode == AsciiColorMode.ORIGINAL_COLOR || cfg.colorMode == AsciiColorMode.CUSTOM_TINT) {
+                ArtColorPickerRow(
+                    label = "Background Color",
+                    selectedArgb = cfg.backgroundColorArgb,
+                    onSelect = { c ->
+                        onMutate { if (it is AsciiMatrixConfig) it.copy(backgroundColorArgb = c) else it }
+                    },
+                )
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is AsciiMatrixConfig) it.copy(opacity = v) else it }
+            }
+        }
+
+        if (showCustomDialog) {
+            var draftChars by remember(cfg.customChars) { mutableStateOf(cfg.customChars) }
+            var draftAutoSort by remember(cfg.autoSortCustom) { mutableStateOf(cfg.autoSortCustom) }
+            AlertDialog(
+                onDismissRequest = { showCustomDialog = false },
+                title = { Text("Custom Character Set") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = draftChars,
+                            onValueChange = { draftChars = it.take(48) },
+                            label = { Text("Characters (2..48)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Auto-Sort by Ink Density", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = draftAutoSort, onCheckedChange = { draftAutoSort = it })
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onMutate {
+                                if (it is AsciiMatrixConfig) {
+                                    it.copy(
+                                        charset = AsciiCharset.CUSTOM,
+                                        customChars = draftChars,
+                                        autoSortCustom = draftAutoSort,
+                                    )
+                                } else it
+                            }
+                            showCustomDialog = false
+                        },
+                    ) {
+                        Text("Apply", color = ArtpertureColors.AccentAmber)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCustomDialog = false }) { Text("Cancel") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun V2AdvancedToggle(expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Advanced", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = ArtpertureColors.TextSecondary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }

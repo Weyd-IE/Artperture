@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -53,6 +55,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.artperture.app.domain.InteractiveTilesLogic
 import com.artperture.app.gl.NormalizedRect
 import com.artperture.app.gl.PreviewGlRenderer
 import com.artperture.app.model.AppliedFilterStage
@@ -61,6 +64,7 @@ import com.artperture.app.model.ClothWarpMode
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskData
 import com.artperture.app.model.MaskOverlayColor
@@ -68,17 +72,27 @@ import com.artperture.app.model.MirrorDimensionConfig
 import com.artperture.app.model.MirrorDimensionMode
 import com.artperture.app.model.PortalRippleConfig
 import com.artperture.app.model.PortalShapeMode
+import com.artperture.app.model.RainWindowConfig
 import com.artperture.app.model.SandevistanConfig
 import com.artperture.app.model.ShatterImpactPoint
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.model.ShatteredGlassMode
 import com.artperture.app.model.SingularityConfig
+import com.artperture.app.model.SlitScanConfig
+import com.artperture.app.model.SlitScanDirection
 import com.artperture.app.model.SpatialSlashConfig
+import com.artperture.app.model.TileTreatment
 import com.artperture.app.model.VortexSwirlConfig
 import com.artperture.app.ui.MaskTool
 import com.artperture.app.ui.theme.ArtpertureColors
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class CanvasExtraCallbacks(
     val onMovePolygonPoint: (Int, Float, Float) -> Unit,
@@ -95,6 +109,9 @@ data class CanvasExtraCallbacks(
     val onMoveSingularityAnchor: (Int, Float, Float) -> Unit,
     val onRemoveSingularityAnchor: (Int) -> Unit,
     val onMoveCenterHandle: (Float, Float) -> Unit,
+    val onUpdateSlitScan: (Float, Float?) -> Unit,
+    val onTapInteractiveTile: (Int, Int) -> Unit,
+    val onRainAnimOffsetUpdated: (Float) -> Unit,
 )
 
 @Composable
@@ -107,6 +124,7 @@ fun PreviewCanvasView(
     appliedStages: List<AppliedFilterStage>,
     effects: List<EffectConfig>,
     selectedClothPointIndex: Int,
+    selectedTileKey: String?,
     maskTool: MaskTool,
     maskAddMode: Boolean,
     brushSize: Float,
@@ -144,12 +162,19 @@ fun PreviewCanvasView(
     var zoomScale by remember(bitmap) { mutableFloatStateOf(1f) }
     var panNormX by remember(bitmap) { mutableFloatStateOf(0f) }
     var panNormY by remember(bitmap) { mutableFloatStateOf(0f) }
+    var isLifecycleResumed by remember { mutableStateOf(true) }
 
     DisposableEffect(lifecycleOwner, renderer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glViewHolder[0]?.onResume()
-                Lifecycle.Event.ON_PAUSE -> glViewHolder[0]?.onPause()
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleResumed = true
+                    glViewHolder[0]?.onResume()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecycleResumed = false
+                    glViewHolder[0]?.onPause()
+                }
                 else -> Unit
             }
         }
@@ -158,6 +183,25 @@ fun PreviewCanvasView(
             lifecycleOwner.lifecycle.removeObserver(observer)
             glViewHolder[0]?.onPause()
             glViewHolder[0]?.queueEvent { renderer.release() }
+        }
+    }
+
+    val isRainAnimating = remember(effects, isComparingOriginal) {
+        !isComparingOriginal && effects.any { it is RainWindowConfig && it.enabled && it.animatePreview }
+    }
+    LaunchedEffect(isRainAnimating, isLifecycleResumed) {
+        if (!isRainAnimating || !isLifecycleResumed) {
+            renderer.setAnimTimeSec(0f)
+            extraCallbacks.onRainAnimOffsetUpdated(0f)
+            return@LaunchedEffect
+        }
+        var elapsed = 0f
+        while (true) {
+            delay(42L) // ~24 fps cap
+            elapsed = (elapsed + 0.042f) % 100f
+            renderer.setAnimTimeSec(elapsed)
+            extraCallbacks.onRainAnimOffsetUpdated(elapsed)
+            glViewHolder[0]?.requestRender()
         }
     }
 
@@ -196,6 +240,7 @@ fun PreviewCanvasView(
     var activeSlashIsStart by remember { mutableStateOf(true) }
     var activeSingularityIndex by remember { mutableIntStateOf(-1) }
     var activeCenterDrag by remember { mutableStateOf(false) }
+    var activeSlitDragMode by remember { mutableIntStateOf(0) } // 0 = none, 1 = position, 2 = custom angle
     var brushCursorPos by remember { mutableStateOf<Offset?>(null) }
     var lastBrushUv by remember { mutableStateOf<Pair<Float, Float>?>(null) }
 
@@ -317,6 +362,17 @@ fun PreviewCanvasView(
                                 MaskTool.NONE -> Unit
                             }
 
+                            // Interactive Tiled Filter: tapping a tile always works (even if visual badges are hidden)
+                            val tilesCfg = latestEffects.filterIsInstance<InteractiveTilesConfig>().firstOrNull()
+                            if (tilesCfg != null) {
+                                val tileUv = toImageUv(tap, rect, size, edgePad = 0f) ?: return@detectTapGestures
+                                val (cols, rows) = InteractiveTilesLogic.effectiveGridDims(tilesCfg, bmp.width, bmp.height)
+                                val col = floor(tileUv.first * cols).toInt().coerceIn(0, cols - 1)
+                                val row = floor(tileUv.second * rows).toInt().coerceIn(0, rows - 1)
+                                latestExtra.onTapInteractiveTile(col, row)
+                                return@detectTapGestures
+                            }
+
                             if (!latestShowHandles) return@detectTapGestures
                             val uv = toImageUv(tap, rect, size) ?: return@detectTapGestures
 
@@ -422,6 +478,7 @@ fun PreviewCanvasView(
                             activeSlashIndex = -1
                             activeSingularityIndex = -1
                             activeCenterDrag = false
+                            activeSlitDragMode = 0
                             if (latestCompare) return@detectDragGestures
                             val bmp = latestBitmap ?: return@detectDragGestures
                             val rect = zoomedRectFor(bmp, size, latestZoom, latestPanX, latestPanY)
@@ -471,6 +528,16 @@ fun PreviewCanvasView(
                                 }
                             } else if (sing != null) {
                                 activeSingularityIndex = findNearestSingularity(start, sing, rect, size, hitRadiusPx * 1.4f)
+                            } else if (latestEffects.any { it is SlitScanConfig }) {
+                                val slit = latestEffects.filterIsInstance<SlitScanConfig>().first()
+                                val (centerPx, rotPx) = slitScanHandlePoints(slit, bmp, rect, size)
+                                activeSlitDragMode = if (slit.direction == SlitScanDirection.CUSTOM &&
+                                    hypot(start.x - rotPx.x, start.y - rotPx.y) <= hitRadiusPx * 1.5f
+                                ) {
+                                    2
+                                } else {
+                                    1
+                                }
                             } else if (latestEffects.any {
                                     (it is PortalRippleConfig && it.shapeMode != PortalShapeMode.MASK_REGION) ||
                                         (it is MirrorDimensionConfig && it.mode == MirrorDimensionMode.KALEIDOSCOPE) ||
@@ -489,6 +556,7 @@ fun PreviewCanvasView(
                             activeSlashIndex = -1
                             activeSingularityIndex = -1
                             activeCenterDrag = false
+                            activeSlitDragMode = 0
                             brushCursorPos = null
                             lastBrushUv = null
                         },
@@ -501,6 +569,7 @@ fun PreviewCanvasView(
                             activeSlashIndex = -1
                             activeSingularityIndex = -1
                             activeCenterDrag = false
+                            activeSlitDragMode = 0
                             brushCursorPos = null
                             lastBrushUv = null
                         },
@@ -566,6 +635,42 @@ fun PreviewCanvasView(
                                 activeCenterDrag -> {
                                     change.consume()
                                     latestExtra.onMoveCenterHandle(uv.first, uv.second)
+                                }
+                                activeSlitDragMode != 0 -> {
+                                    val slit = latestEffects.filterIsInstance<SlitScanConfig>().firstOrNull()
+                                    if (slit != null) {
+                                        change.consume()
+                                        val minDim = minOf(bmp.width, bmp.height).coerceAtLeast(1).toFloat()
+                                        val ax = bmp.width / minDim
+                                        val ay = bmp.height / minDim
+                                        if (activeSlitDragMode == 2 && slit.direction == SlitScanDirection.CUSTOM) {
+                                            val angleRad = Math.toRadians(slit.angleDeg.toDouble()).toFloat()
+                                            val axisX = cos(angleRad)
+                                            val axisY = sin(angleRad)
+                                            val span = (abs(axisX) * ax + abs(axisY) * ay).coerceAtLeast(1e-4f)
+                                            val centerApX = axisX * ((slit.scanOffset - 0.5f) * span)
+                                            val centerApY = axisY * ((slit.scanOffset - 0.5f) * span)
+                                            val curApX = (uv.first - 0.5f) * ax
+                                            val curApY = (uv.second - 0.5f) * ay
+                                            val perpAngle = atan2(curApY - centerApY, curApX - centerApX)
+                                            val newAxisAngleDeg = Math.toDegrees(perpAngle.toDouble()).toFloat() - 90f
+                                            latestExtra.onUpdateSlitScan(slit.scanOffset, newAxisAngleDeg)
+                                        } else {
+                                            val angleDeg = when (slit.direction) {
+                                                SlitScanDirection.VERTICAL -> 0f
+                                                SlitScanDirection.HORIZONTAL -> 90f
+                                                SlitScanDirection.CUSTOM -> slit.angleDeg
+                                            }
+                                            val angleRad = Math.toRadians(angleDeg.toDouble()).toFloat()
+                                            val axisX = cos(angleRad)
+                                            val axisY = sin(angleRad)
+                                            val span = (abs(axisX) * ax + abs(axisY) * ay).coerceAtLeast(1e-4f)
+                                            val apX = (uv.first - 0.5f) * ax
+                                            val apY = (uv.second - 0.5f) * ay
+                                            val nextOffset = ((apX * axisX + apY * axisY) / span + 0.5f).coerceIn(0.05f, 0.95f)
+                                            latestExtra.onUpdateSlitScan(nextOffset, null)
+                                        }
+                                    }
                                 }
                                 latestEffects.any {
                                     (it is ConstructivismConfig && it.beamIntensity > 0.01f) ||
@@ -801,6 +906,77 @@ fun PreviewCanvasView(
                 drawLine(color = Color.White, start = Offset(c.x - 7.dp.toPx(), c.y), end = Offset(c.x + 7.dp.toPx(), c.y), strokeWidth = 1.5.dp.toPx())
                 drawLine(color = Color.White, start = Offset(c.x, c.y - 7.dp.toPx()), end = Offset(c.x, c.y + 7.dp.toPx()), strokeWidth = 1.5.dp.toPx())
             }
+
+            // Slit-Scan draggable scan line + knob (+ rotation handle in CUSTOM mode)
+            effects.filterIsInstance<SlitScanConfig>().firstOrNull()?.let { slit ->
+                val (centerPx, rotPx, lineStart, lineEnd) = slitScanOverlayGeometry(slit, bmp, rect, viewSize)
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    start = lineStart,
+                    end = lineEnd,
+                    strokeWidth = 3.5.dp.toPx(),
+                )
+                drawLine(
+                    color = ArtpertureColors.AccentAmber.copy(alpha = 0.92f),
+                    start = lineStart,
+                    end = lineEnd,
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+                )
+                drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 12.dp.toPx(), center = centerPx)
+                drawCircle(color = ArtpertureColors.AccentAmber, radius = 9.dp.toPx(), center = centerPx, style = Stroke(width = 2.4.dp.toPx()))
+                drawCircle(color = Color.White, radius = 3.5.dp.toPx(), center = centerPx)
+                if (slit.direction == SlitScanDirection.CUSTOM) {
+                    drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 9.dp.toPx(), center = rotPx)
+                    drawCircle(color = Color(0xFF38BDF8), radius = 7.dp.toPx(), center = rotPx, style = Stroke(width = 2.dp.toPx()))
+                }
+            }
+
+            // Interactive Tiled Filter: selected tile highlight + subtle treatment corner badges
+            effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull()?.let { tilesCfg ->
+                val (cols, rows) = InteractiveTilesLogic.effectiveGridDims(tilesCfg, bmp.width, bmp.height)
+                val cellW = (rect.width * viewSize.width) / cols.toFloat()
+                val cellH = (rect.height * viewSize.height) / rows.toFloat()
+                val leftOrigin = rect.left * viewSize.width
+                val topOrigin = rect.top * viewSize.height
+
+                // Subtle corner badges on modified tiles
+                tilesCfg.tiles.forEach { (key, cell) ->
+                    if (cell.treatment == TileTreatment.ORIGINAL) return@forEach
+                    val parsed = InteractiveTilesLogic.parseTileKey(key) ?: return@forEach
+                    val (c, r) = parsed
+                    if (c !in 0 until cols || r !in 0 until rows) return@forEach
+                    val bx = leftOrigin + (c + 1) * cellW - 7.dp.toPx()
+                    val by = topOrigin + r * cellH + 7.dp.toPx()
+                    val badgeColor = when (cell.treatment) {
+                        TileTreatment.FLAT_COLOR -> Color(cell.flatColorArgb)
+                        TileTreatment.FILTER -> ArtpertureColors.AccentAmber
+                        TileTreatment.ORIGINAL -> Color.Transparent
+                    }
+                    drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 4.5.dp.toPx(), center = Offset(bx, by))
+                    drawCircle(color = badgeColor, radius = 3.dp.toPx(), center = Offset(bx, by))
+                }
+
+                // Crisp AccentAmber selection frame on active tile
+                selectedTileKey?.let { selKey ->
+                    val parsed = InteractiveTilesLogic.parseTileKey(selKey)
+                    if (parsed != null && parsed.first in 0 until cols && parsed.second in 0 until rows) {
+                        val tl = Offset(leftOrigin + parsed.first * cellW, topOrigin + parsed.second * cellH)
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            topLeft = tl,
+                            size = Size(cellW, cellH),
+                            style = Stroke(width = 4.dp.toPx()),
+                        )
+                        drawRect(
+                            color = ArtpertureColors.AccentAmber,
+                            topLeft = tl,
+                            size = Size(cellW, cellH),
+                            style = Stroke(width = 2.5.dp.toPx()),
+                        )
+                    }
+                }
+            }
         }
 
         // Top-left zoom reset pill whenever zoomed in
@@ -876,7 +1052,9 @@ fun PreviewCanvasView(
                 (eff is MirrorDimensionConfig && eff.mode == MirrorDimensionMode.KALEIDOSCOPE) ||
                 (eff is ImpactFramesConfig && eff.speedLines > 0.01f) ||
                 (eff is ConstructivismConfig && eff.beamIntensity > 0.01f) ||
-                (eff is MangaConfig && eff.speedLines > 0.01f)
+                (eff is MangaConfig && eff.speedLines > 0.01f) ||
+                eff is SlitScanConfig ||
+                eff is InteractiveTilesConfig
         }
 
         Row(
@@ -1135,4 +1313,66 @@ private fun findNearestSingularity(
         }
     }
     return bestIdx
+}
+
+private data class SlitOverlayGeom(
+    val centerPx: Offset,
+    val rotHandlePx: Offset,
+    val lineStart: Offset,
+    val lineEnd: Offset,
+)
+
+private fun slitScanOverlayGeometry(
+    slit: SlitScanConfig,
+    bmp: Bitmap,
+    rect: NormalizedRect,
+    viewSize: IntSize,
+): SlitOverlayGeom {
+    val minDim = minOf(bmp.width, bmp.height).coerceAtLeast(1).toFloat()
+    val ax = bmp.width / minDim
+    val ay = bmp.height / minDim
+    val angleDeg = when (slit.direction) {
+        SlitScanDirection.VERTICAL -> 0f
+        SlitScanDirection.HORIZONTAL -> 90f
+        SlitScanDirection.CUSTOM -> slit.angleDeg
+    }
+    val angleRad = Math.toRadians(angleDeg.toDouble()).toFloat()
+    val axisX = cos(angleRad)
+    val axisY = sin(angleRad)
+    val perpX = -axisY
+    val perpY = axisX
+    val span = (abs(axisX) * ax + abs(axisY) * ay).coerceAtLeast(1e-4f)
+
+    val centerApX = axisX * ((slit.scanOffset - 0.5f) * span)
+    val centerApY = axisY * ((slit.scanOffset - 0.5f) * span)
+    val centerU = (centerApX / ax + 0.5f).coerceIn(0f, 1f)
+    val centerV = (centerApY / ay + 0.5f).coerceIn(0f, 1f)
+    val centerPx = uvToPx(centerU, centerV, rect, viewSize)
+
+    val rotApX = centerApX + perpX * 0.28f
+    val rotApY = centerApY + perpY * 0.28f
+    val rotPx = uvToPx((rotApX / ax + 0.5f).coerceIn(0.02f, 0.98f), (rotApY / ay + 0.5f).coerceIn(0.02f, 0.98f), rect, viewSize)
+
+    val halfLen = maxOf(ax, ay) * 0.65f
+    val s1U = ((centerApX - perpX * halfLen) / ax + 0.5f).coerceIn(0f, 1f)
+    val s1V = ((centerApY - perpY * halfLen) / ay + 0.5f).coerceIn(0f, 1f)
+    val s2U = ((centerApX + perpX * halfLen) / ax + 0.5f).coerceIn(0f, 1f)
+    val s2V = ((centerApY + perpY * halfLen) / ay + 0.5f).coerceIn(0f, 1f)
+
+    return SlitOverlayGeom(
+        centerPx = centerPx,
+        rotHandlePx = rotPx,
+        lineStart = uvToPx(s1U, s1V, rect, viewSize),
+        lineEnd = uvToPx(s2U, s2V, rect, viewSize),
+    )
+}
+
+private fun slitScanHandlePoints(
+    slit: SlitScanConfig,
+    bmp: Bitmap,
+    rect: NormalizedRect,
+    viewSize: IntSize,
+): Pair<Offset, Offset> {
+    val g = slitScanOverlayGeometry(slit, bmp, rect, viewSize)
+    return g.centerPx to g.rotHandlePx
 }

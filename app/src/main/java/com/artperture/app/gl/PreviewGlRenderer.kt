@@ -93,6 +93,13 @@ class PreviewGlRenderer(
     @Volatile
     private var panNormY: Float = 0f
 
+    @Volatile
+    private var animTimeSec: Float = 0f
+
+    fun setAnimTimeSec(seconds: Float) {
+        animTimeSec = seconds
+    }
+
     fun setZoomPan(scale: Float, panX: Float, panY: Float) {
         zoomScale = scale.coerceIn(1f, 5f)
         panNormX = panX
@@ -331,6 +338,7 @@ class PreviewGlRenderer(
             tileUvRect = TileUvRect.FULL,
             fboWidth = vpW.coerceAtMost(surfaceWidth.coerceAtLeast(1)),
             fboHeight = vpH.coerceAtMost(surfaceHeight.coerceAtLeast(1)),
+            animTimeSec = animTimeSec,
         )
 
         // Preview-only translucent mask tint overlay (never invoked by TiledEglExporter)

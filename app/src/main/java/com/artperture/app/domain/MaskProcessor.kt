@@ -11,20 +11,28 @@ import kotlin.math.roundToInt
  */
 object MaskProcessor {
 
+    fun computeLuma(argbPixels: IntArray): FloatArray =
+        FloatArray(argbPixels.size) { luma(argbPixels[it]) }
+
     /**
      * Extracts a connected sky region mask in [0f..1f] seeded from the top edge of the frame
      * and carved by [backgroundMask] (when available) so foreground subjects stay excluded.
+     * Supports smooth sky gradients (e.g. sunsets) via local neighbor color continuity while
+     * suppressing top-border occluders (trees/roofs) using edge-weighted prototype estimation.
      */
     fun buildSkyMask(
         argbPixels: IntArray,
         width: Int,
         height: Int,
         backgroundMask: FloatArray? = null,
+        lumaPixels: FloatArray? = null,
     ): FloatArray {
         val total = width * height
         if (width <= 0 || height <= 0 || argbPixels.size < total) return FloatArray(0)
 
-        // 1. Estimate sky color prototype from top-row pixels (preferring brighter, low-gradient samples)
+        val lumaArr = if (lumaPixels != null && lumaPixels.size >= total) lumaPixels else computeLuma(argbPixels)
+
+        // 1. Estimate sky color prototype from top-row pixels (preferring brighter, low-edge samples)
         val topRows = (height * 0.12f).roundToInt().coerceIn(1, height)
         var sumR = 0f
         var sumG = 0f
@@ -32,16 +40,24 @@ object MaskProcessor {
         var protoWeight = 0f
 
         for (y in 0 until topRows) {
+            val yu = (y - 1).coerceAtLeast(0)
+            val yd = (y + 1).coerceAtMost(height - 1)
+            val row = y * width
             for (x in 0 until width) {
-                val idx = y * width + x
+                val idx = row + x
                 val bg = backgroundMask?.getOrNull(idx) ?: 1f
                 if (bg < 0.35f) continue
+                val xl = (x - 1).coerceAtLeast(0)
+                val xr = (x + 1).coerceAtMost(width - 1)
+                val edge = abs(lumaArr[row + xr] - lumaArr[row + xl]) +
+                    abs(lumaArr[yd * width + x] - lumaArr[yu * width + x])
                 val c = argbPixels[idx]
                 val r = ((c ushr 16) and 0xFF) / 255f
                 val g = ((c ushr 8) and 0xFF) / 255f
                 val b = (c and 0xFF) / 255f
-                val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-                val w = (0.25f + lum) * bg
+                val lum = lumaArr[idx]
+                val smoothWeight = 1f / (1f + edge * 8f)
+                val w = (0.25f + lum) * bg * smoothWeight
                 sumR += r * w
                 sumG += g * w
                 sumB += b * w
@@ -70,7 +86,7 @@ object MaskProcessor {
                 val g = ((c ushr 8) and 0xFF) / 255f
                 val b = (c and 0xFF) / 255f
 
-                val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                val lum = lumaArr[idx]
                 val colorDist = hypot(hypot(r - protoR, g - protoG), b - protoB)
                 val sim = exp(-colorDist * colorDist * 7.5f)
                 val brightSky = ((lum - 0.18f) / 0.55f).coerceIn(0f, 1f)
@@ -79,12 +95,15 @@ object MaskProcessor {
             }
         }
 
-        // 3. 4-connected BFS flood fill seeded from top border so isolated lower foreground colors are ignored
+        // 3. 4-connected BFS flood fill seeded from top border with local gradient continuation
         val visited = BooleanArray(total)
         val queue = IntArray(total)
         var head = 0
         var tail = 0
         val threshold = 0.26f
+        val gradientMinLikelihood = 0.12f
+        val maxNeighborColorStep2 = 0.085f * 0.085f
+        val invMaxY = 1f / (height - 1).coerceAtLeast(1)
 
         for (x in 0 until width) {
             if (skyLikelihood[x] >= threshold) {
@@ -94,41 +113,47 @@ object MaskProcessor {
         }
 
         val result = FloatArray(total)
+        fun tryEnqueue(fromIdx: Int, toIdx: Int, toY: Int) {
+            if (visited[toIdx]) return
+            val likelihood = skyLikelihood[toIdx]
+            if (likelihood >= threshold) {
+                visited[toIdx] = true
+                result[toIdx] = likelihood.coerceIn(0f, 1f)
+                queue[tail++] = toIdx
+                return
+            }
+            if (likelihood < gradientMinLikelihood) return
+            val bg = backgroundMask?.getOrNull(toIdx) ?: 1f
+            if (bg < 0.35f || lumaArr[toIdx] < 0.22f) return
+            val vPrior = 1f - (toY * invMaxY) * 0.82f
+            if (vPrior < 0.28f) return
+
+            val c0 = argbPixels[fromIdx]
+            val c1 = argbPixels[toIdx]
+            val dr = (((c1 ushr 16) and 0xFF) - ((c0 ushr 16) and 0xFF)) / 255f
+            val dg = (((c1 ushr 8) and 0xFF) - ((c0 ushr 8) and 0xFF)) / 255f
+            val db = ((c1 and 0xFF) - (c0 and 0xFF)) / 255f
+            if (dr * dr + dg * dg + db * db <= maxNeighborColorStep2) {
+                visited[toIdx] = true
+                result[toIdx] = maxOf(likelihood, 0.48f) * bg
+                queue[tail++] = toIdx
+            }
+        }
+
+        for (i in 0 until tail) {
+            val seedIdx = queue[i]
+            result[seedIdx] = skyLikelihood[seedIdx].coerceIn(0f, 1f)
+        }
+
         while (head < tail) {
             val idx = queue[head++]
-            result[idx] = skyLikelihood[idx].coerceIn(0f, 1f)
-
             val x = idx % width
             val y = idx / width
 
-            if (x > 0) {
-                val n = idx - 1
-                if (!visited[n] && skyLikelihood[n] >= threshold) {
-                    visited[n] = true
-                    queue[tail++] = n
-                }
-            }
-            if (x + 1 < width) {
-                val n = idx + 1
-                if (!visited[n] && skyLikelihood[n] >= threshold) {
-                    visited[n] = true
-                    queue[tail++] = n
-                }
-            }
-            if (y > 0) {
-                val n = idx - width
-                if (!visited[n] && skyLikelihood[n] >= threshold) {
-                    visited[n] = true
-                    queue[tail++] = n
-                }
-            }
-            if (y + 1 < height) {
-                val n = idx + width
-                if (!visited[n] && skyLikelihood[n] >= threshold) {
-                    visited[n] = true
-                    queue[tail++] = n
-                }
-            }
+            if (x > 0) tryEnqueue(idx, idx - 1, y)
+            if (x + 1 < width) tryEnqueue(idx, idx + 1, y)
+            if (y > 0) tryEnqueue(idx, idx - width, y - 1)
+            if (y + 1 < height) tryEnqueue(idx, idx + width, y + 1)
         }
 
         // Boost connected sky interior smoothly toward 1.0 while keeping soft horizon transition
@@ -159,6 +184,7 @@ object MaskProcessor {
         width: Int,
         height: Int,
         skyMask: FloatArray? = null,
+        lumaPixels: FloatArray? = null,
     ): FloatArray {
         val total = width * height
         if (width <= 0 || height <= 0 || argbPixels.size < total) return FloatArray(0)
@@ -187,7 +213,7 @@ object MaskProcessor {
         val refG = if (bWeight > 1e-4f) bG / bWeight else 0.5f
         val refB = if (bWeight > 1e-4f) bB / bWeight else 0.5f
 
-        val lumaArr = FloatArray(total) { luma(argbPixels[it]) }
+        val lumaArr = if (lumaPixels != null && lumaPixels.size >= total) lumaPixels else computeLuma(argbPixels)
         val rawContrast = FloatArray(total)
         val rawEdges = FloatArray(total)
 
@@ -244,11 +270,12 @@ object MaskProcessor {
         height: Int,
         subjectMask: FloatArray,
         skyMask: FloatArray,
+        lumaPixels: FloatArray? = null,
     ): FloatArray {
         val total = width * height
         if (width <= 0 || height <= 0 || argbPixels.size < total) return FloatArray(0)
 
-        val lumaArr = FloatArray(total) { luma(argbPixels[it]) }
+        val lumaArr = if (lumaPixels != null && lumaPixels.size >= total) lumaPixels else computeLuma(argbPixels)
         val edges = FloatArray(total)
         for (y in 0 until height) {
             for (x in 0 until width) {
@@ -370,72 +397,242 @@ object MaskProcessor {
         return 0.2126f * r + 0.7152f * g + 0.0722f * b
     }
 
-    private fun morphErode(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val out = FloatArray(input.size)
-        for (y in 0 until height) {
-            val y0 = (y - radius).coerceAtLeast(0)
-            val y1 = (y + radius).coerceAtMost(height - 1)
-            for (x in 0 until width) {
-                val x0 = (x - radius).coerceAtLeast(0)
-                val x1 = (x + radius).coerceAtMost(width - 1)
-                var minV = 1f
-                for (yy in y0..y1) {
-                    val row = yy * width
-                    for (xx in x0..x1) {
-                        val v = input[row + xx]
-                        if (v < minV) minV = v
+    /**
+     * Fast O(N) grayscale guided filter (He et al.) that snaps coarse mask edges onto real
+     * luminance boundaries in [guideLuma] without halo bleed.
+     */
+    fun guidedFilterMask(
+        mask: FloatArray,
+        guideLuma: FloatArray,
+        width: Int,
+        height: Int,
+        radius: Int = 4,
+        eps: Float = 0.01f,
+    ): FloatArray {
+        val total = width * height
+        if (width <= 0 || height <= 0 || mask.size < total || guideLuma.size < total || radius <= 0) {
+            return mask.copyOf()
+        }
+
+        val meanI = boxBlurFloat(guideLuma, width, height, radius)
+        val meanP = boxBlurFloat(mask, width, height, radius)
+
+        val ii = FloatArray(total) { i -> guideLuma[i] * guideLuma[i] }
+        val ip = FloatArray(total) { i -> guideLuma[i] * mask[i] }
+        val corrI = boxBlurFloat(ii, width, height, radius)
+        val corrIP = boxBlurFloat(ip, width, height, radius)
+
+        // Reuse ii/ip buffers for linear coefficients a and b to cut GC pressure on low-RAM phones
+        val a = ii
+        val b = ip
+        for (i in 0 until total) {
+            val varI = (corrI[i] - meanI[i] * meanI[i]).coerceAtLeast(0f)
+            val covIP = corrIP[i] - meanI[i] * meanP[i]
+            val ai = covIP / (varI + eps)
+            a[i] = ai
+            b[i] = meanP[i] - ai * meanI[i]
+        }
+
+        val meanA = boxBlurFloat(a, width, height, radius)
+        val meanB = boxBlurFloat(b, width, height, radius)
+
+        return FloatArray(total) { i ->
+            (meanA[i] * guideLuma[i] + meanB[i]).coerceIn(0f, 1f)
+        }
+    }
+
+    /**
+     * Zeroes out small disconnected active regions (ML false-positive specks) whose area is below
+     * [minAreaFraction] of the image.
+     */
+    fun removeSmallIslands(
+        mask: FloatArray,
+        width: Int,
+        height: Int,
+        activeThreshold: Float = 0.45f,
+        minAreaFraction: Float = 0.01f,
+    ): FloatArray {
+        val total = width * height
+        if (width <= 0 || height <= 0 || mask.size < total) return mask.copyOf()
+
+        val minPixels = maxOf(8, (total * minAreaFraction).roundToInt())
+        val out = mask.copyOf()
+        val visited = BooleanArray(total)
+        val queue = IntArray(total)
+
+        for (start in 0 until total) {
+            if (visited[start] || out[start] < activeThreshold) continue
+            var head = 0
+            var tail = 0
+            visited[start] = true
+            queue[tail++] = start
+
+            while (head < tail) {
+                val idx = queue[head++]
+                val x = idx % width
+                val y = idx / width
+
+                if (x > 0) {
+                    val n = idx - 1
+                    if (!visited[n] && out[n] >= activeThreshold) {
+                        visited[n] = true
+                        queue[tail++] = n
                     }
                 }
-                out[y * width + x] = minV
+                if (x + 1 < width) {
+                    val n = idx + 1
+                    if (!visited[n] && out[n] >= activeThreshold) {
+                        visited[n] = true
+                        queue[tail++] = n
+                    }
+                }
+                if (y > 0) {
+                    val n = idx - width
+                    if (!visited[n] && out[n] >= activeThreshold) {
+                        visited[n] = true
+                        queue[tail++] = n
+                    }
+                }
+                if (y + 1 < height) {
+                    val n = idx + width
+                    if (!visited[n] && out[n] >= activeThreshold) {
+                        visited[n] = true
+                        queue[tail++] = n
+                    }
+                }
+            }
+
+            if (tail < minPixels) {
+                for (i in 0 until tail) {
+                    out[queue[i]] = 0f
+                }
             }
         }
         return out
     }
 
-    private fun morphDilate(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val out = FloatArray(input.size)
-        for (y in 0 until height) {
-            val y0 = (y - radius).coerceAtLeast(0)
-            val y1 = (y + radius).coerceAtMost(height - 1)
-            for (x in 0 until width) {
-                val x0 = (x - radius).coerceAtLeast(0)
-                val x1 = (x + radius).coerceAtMost(width - 1)
-                var maxV = 0f
-                for (yy in y0..y1) {
-                    val row = yy * width
-                    for (xx in x0..x1) {
-                        val v = input[row + xx]
-                        if (v > maxV) maxV = v
-                    }
-                }
-                out[y * width + x] = maxV
-            }
-        }
-        return out
-    }
-
-    internal fun boxBlurFloat(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
-        val total = input.size
+    internal fun morphErode(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
+        val total = width * height
+        if (radius <= 0 || total <= 0) return input.copyOf()
         val horiz = FloatArray(total)
         for (y in 0 until height) {
             val row = y * width
             for (x in 0 until width) {
                 val x0 = (x - radius).coerceAtLeast(0)
                 val x1 = (x + radius).coerceAtMost(width - 1)
-                var sum = 0f
-                for (xx in x0..x1) sum += input[row + xx]
-                horiz[row + x] = sum / (x1 - x0 + 1)
+                var minV = Float.POSITIVE_INFINITY
+                for (xx in x0..x1) {
+                    val v = input[row + xx]
+                    if (v < minV) minV = v
+                }
+                horiz[row + x] = minV
             }
         }
-        val vert = FloatArray(total)
+        val out = FloatArray(total)
         for (y in 0 until height) {
             val y0 = (y - radius).coerceAtLeast(0)
             val y1 = (y + radius).coerceAtMost(height - 1)
-            val count = (y1 - y0 + 1).toFloat()
+            val outRow = y * width
             for (x in 0 until width) {
-                var sum = 0f
-                for (yy in y0..y1) sum += horiz[yy * width + x]
-                vert[y * width + x] = sum / count
+                var minV = Float.POSITIVE_INFINITY
+                for (yy in y0..y1) {
+                    val v = horiz[yy * width + x]
+                    if (v < minV) minV = v
+                }
+                out[outRow + x] = minV
+            }
+        }
+        return out
+    }
+
+    internal fun morphDilate(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
+        val total = width * height
+        if (radius <= 0 || total <= 0) return input.copyOf()
+        val horiz = FloatArray(total)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(width - 1)
+                var maxV = Float.NEGATIVE_INFINITY
+                for (xx in x0..x1) {
+                    val v = input[row + xx]
+                    if (v > maxV) maxV = v
+                }
+                horiz[row + x] = maxV
+            }
+        }
+        val out = FloatArray(total)
+        for (y in 0 until height) {
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(height - 1)
+            val outRow = y * width
+            for (x in 0 until width) {
+                var maxV = Float.NEGATIVE_INFINITY
+                for (yy in y0..y1) {
+                    val v = horiz[yy * width + x]
+                    if (v > maxV) maxV = v
+                }
+                out[outRow + x] = maxV
+            }
+        }
+        return out
+    }
+
+    /**
+     * Separable O(W*H) sliding-window box blur using a cache-friendly row-major vertical pass.
+     */
+    internal fun boxBlurFloat(input: FloatArray, width: Int, height: Int, radius: Int): FloatArray {
+        val total = width * height
+        if (radius <= 0 || width <= 0 || height <= 0 || input.size < total) return input.copyOf()
+
+        val horiz = FloatArray(total)
+        val initRight = radius.coerceAtMost(width - 1)
+        for (y in 0 until height) {
+            val row = y * width
+            var sum = 0.0
+            for (xx in 0..initRight) sum += input[row + xx]
+            for (x in 0 until width) {
+                if (x > 0) {
+                    val addX = x + radius
+                    if (addX < width) sum += input[row + addX]
+                    val remX = x - radius - 1
+                    if (remX >= 0) sum -= input[row + remX]
+                }
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(width - 1)
+                horiz[row + x] = (sum / (x1 - x0 + 1)).toFloat()
+            }
+        }
+
+        val vert = FloatArray(total)
+        val colSum = DoubleArray(width)
+        val initBottom = radius.coerceAtMost(height - 1)
+        for (yy in 0..initBottom) {
+            val row = yy * width
+            for (x in 0 until width) {
+                colSum[x] += horiz[row + x]
+            }
+        }
+        for (y in 0 until height) {
+            if (y > 0) {
+                val addY = y + radius
+                if (addY < height) {
+                    val addRow = addY * width
+                    for (x in 0 until width) colSum[x] += horiz[addRow + x]
+                }
+                val remY = y - radius - 1
+                if (remY >= 0) {
+                    val remRow = remY * width
+                    for (x in 0 until width) colSum[x] -= horiz[remRow + x]
+                }
+            }
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(height - 1)
+            val invCount = 1.0 / (y1 - y0 + 1)
+            val outRow = y * width
+            for (x in 0 until width) {
+                vert[outRow + x] = (colSum[x] * invCount).toFloat()
             }
         }
         return vert

@@ -8,10 +8,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.artperture.app.BuildConfig
 import com.artperture.app.domain.AppliedFilterStackPlanner
+import com.artperture.app.domain.InteractiveTilesLogic
 import com.artperture.app.domain.MaskDrawingEngine
 import com.artperture.app.domain.PresetCatalog
 import com.artperture.app.domain.StyleCategory
 import com.artperture.app.domain.SwirlAnchorGenerator
+import com.artperture.app.domain.TileHistoryStack
 import com.artperture.app.io.CubeLutParser
 import com.artperture.app.io.ExportRepository
 import com.artperture.app.io.ImageDecoderHelper
@@ -24,6 +26,8 @@ import com.artperture.app.ml.ImageMaskGenerator
 import com.artperture.app.model.AppliedFilterStage
 import com.artperture.app.model.ArcanePaintConfig
 import com.artperture.app.model.ArtPreset
+import com.artperture.app.model.AsciiColorMode
+import com.artperture.app.model.AsciiMatrixConfig
 import com.artperture.app.model.BlockHeightMode
 import com.artperture.app.model.BlockyReliefConfig
 import com.artperture.app.model.ClothWarpConfig
@@ -39,7 +43,9 @@ import com.artperture.app.model.CurvePoint
 import com.artperture.app.model.EffectConfig
 import com.artperture.app.model.ExportProgress
 import com.artperture.app.model.FauvismConfig
+import com.artperture.app.model.FrozenWindowConfig
 import com.artperture.app.model.ImpactFramesConfig
+import com.artperture.app.model.InteractiveTilesConfig
 import com.artperture.app.model.JoJoPalette
 import com.artperture.app.model.JoJoStyleConfig
 import com.artperture.app.model.JpegQuality
@@ -53,6 +59,7 @@ import com.artperture.app.model.MaskOverlayColor
 import com.artperture.app.model.MirrorDimensionConfig
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.PortalRippleConfig
+import com.artperture.app.model.RainWindowConfig
 import com.artperture.app.model.SandevistanConfig
 import com.artperture.app.model.ShatterImpactPoint
 import com.artperture.app.model.ShatteredGlassConfig
@@ -60,9 +67,13 @@ import com.artperture.app.model.ShatteredGlassMode
 import com.artperture.app.model.SingularityAnchor
 import com.artperture.app.model.SingularityConfig
 import com.artperture.app.model.SlashLine
+import com.artperture.app.model.SlitScanConfig
 import com.artperture.app.model.SpatialSlashConfig
 import com.artperture.app.model.StainedGlassConfig
 import com.artperture.app.model.SwirlAnchor
+import com.artperture.app.model.TileFilterKind
+import com.artperture.app.model.TileProportionMode
+import com.artperture.app.model.TileTreatment
 import com.artperture.app.model.VortexSwirlConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,6 +118,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private var effectMaskW: Int = 0
     private var effectMaskH: Int = 0
     private var effectMaskSeedBitmap: Bitmap? = null
+    private val tileHistory = TileHistoryStack()
+    private var latestRainAnimOffsetSec: Float = 0f
 
     private val appliedStageMasks = LinkedHashMap<String, Triple<FloatArray, Int, Int>>()
 
@@ -229,6 +242,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     appliedStageMasks.clear()
                     undoStack.clear()
                 }
+                tileHistory.clear()
                 _uiState.update {
                     it.copy(
                         sourceUri = uri,
@@ -242,6 +256,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         appliedStages = emptyList(),
                         effects = defaultPreset.effects,
                         selectedClothPointIndex = 0,
+                        selectedTileKey = null,
+                        canUndoTile = false,
+                        canRedoTile = false,
                         maskConfig = MaskConfig(),
                         maskData = null,
                         overlayMaskData = null,
@@ -271,24 +288,32 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun selectStyle(styleId: String) {
         val presets = PresetCatalog.presetsForStyle(styleId)
         val first = presets.firstOrNull() ?: return
+        tileHistory.clear()
         _uiState.update { state ->
             state.copy(
                 activeStyleId = styleId,
                 activePresetId = first.id,
                 effects = first.effects,
                 selectedClothPointIndex = 0,
+                selectedTileKey = null,
+                canUndoTile = false,
+                canRedoTile = false,
                 hasUnsavedEdits = true,
             )
         }
     }
 
     fun selectPreset(preset: ArtPreset) {
+        tileHistory.clear()
         _uiState.update { state ->
             state.copy(
                 activeStyleId = preset.styleId,
                 activePresetId = preset.id,
                 effects = preset.effects,
                 selectedClothPointIndex = 0,
+                selectedTileKey = null,
+                canUndoTile = false,
+                canRedoTile = false,
                 hasUnsavedEdits = true,
             )
         }
@@ -324,12 +349,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             effectMaskSeedBitmap = null
             undoStack.clear()
         }
+        tileHistory.clear()
         _uiState.update { cur ->
             cur.copy(
                 appliedStages = cur.appliedStages + stage,
                 effects = emptyList(),
                 activePresetId = "",
                 selectedClothPointIndex = 0,
+                selectedTileKey = null,
+                canUndoTile = false,
+                canRedoTile = false,
                 maskConfig = MaskConfig(overlayColor = cur.maskConfig.overlayColor),
                 maskData = null,
                 overlayMaskData = null,
@@ -355,6 +384,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             appliedStageMasks.remove(last.id)
             undoStack.clear()
         }
+        tileHistory.clear()
         _uiState.update { cur ->
             cur.copy(
                 appliedStages = cur.appliedStages.dropLast(1),
@@ -362,6 +392,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 activePresetId = "custom",
                 effects = last.effects,
                 selectedClothPointIndex = 0,
+                selectedTileKey = null,
+                canUndoTile = false,
+                canRedoTile = false,
                 maskConfig = last.maskConfig,
                 maskData = last.maskData,
                 layerMapData = last.layerMapData,
@@ -445,6 +478,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     is MangaConfig -> eff.copy(colorMode = MangaColorMode.COLOR_MANGA)
                     is JoJoStyleConfig -> eff.copy(palette = JoJoPalette.ORIGINAL)
                     is ArcanePaintConfig -> eff.copy(tealOrangeGrade = 0f)
+                    is FrozenWindowConfig -> eff.copy(iceTint = 0f)
+                    is AsciiMatrixConfig -> eff.copy(colorMode = AsciiColorMode.ORIGINAL_COLOR)
                     else -> eff
                 }
             }
@@ -1698,10 +1733,210 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openExportSheet() {
         refreshSafFolder()
-        _uiState.update {
-            it.copy(
+        // Auto-freeze animated rain onto the exact currently visible frame for WYSIWYG export
+        val animOff = latestRainAnimOffsetSec
+        _uiState.update { state ->
+            val frozenEffects = if (animOff != 0f) {
+                state.effects.map { eff ->
+                    if (eff is RainWindowConfig && eff.animatePreview) {
+                        val nextPhase = (eff.flowPhase + animOff) % 100f
+                        eff.copy(flowPhase = if (nextPhase < 0f) nextPhase + 100f else nextPhase, animatePreview = false)
+                    } else eff
+                }
+            } else state.effects
+            latestRainAnimOffsetSec = 0f
+            state.copy(
+                effects = frozenEffects,
                 exportSheetVisible = true,
                 exportProgress = ExportProgress.Idle,
+            )
+        }
+    }
+
+    fun onRainAnimOffsetUpdated(offsetSec: Float) {
+        latestRainAnimOffsetSec = offsetSec
+    }
+
+    fun updateSlitScanFromCanvas(scanOffset: Float, angleDeg: Float? = null) {
+        updateEffect<SlitScanConfig> { cfg ->
+            cfg.copy(
+                scanOffset = scanOffset.coerceIn(0.05f, 0.95f),
+                angleDeg = angleDeg?.let { ((it % 360f) + 360f) % 360f } ?: cfg.angleDeg,
+            )
+        }
+    }
+
+    // --- Interactive Tiled Filter ---
+
+    fun onTapInteractiveTile(col: Int, row: Int) {
+        val state = _uiState.value
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val key = InteractiveTilesLogic.tileKey(col, row)
+        if (state.tileTapSelectOnly) {
+            _uiState.update { it.copy(selectedTileKey = key) }
+            return
+        }
+        val nextCfg = InteractiveTilesLogic.tapTile(cfg, col, row, selectOnly = false)
+        tileHistory.pushSnapshot(cfg)
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun toggleTileTapSelectOnly() {
+        _uiState.update { it.copy(tileTapSelectOnly = !it.tileTapSelectOnly) }
+    }
+
+    fun setSelectedTileTreatment(treatment: TileTreatment) {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val currentCell = InteractiveTilesLogic.cellStateFor(cfg, key)
+        if (currentCell.treatment == treatment) return
+        if (treatment == TileTreatment.FILTER &&
+            !InteractiveTilesLogic.canAssignFilterKind(cfg, key, currentCell.filterKind)
+        ) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Up to ${InteractiveTilesLogic.MAX_EXTERNAL_SLOTS} Artperture presets can be mixed at once")
+            }
+            return
+        }
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.updateTile(cfg, key) { it.copy(treatment = treatment) }
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun setSelectedTileFlatColor(argb: Long) {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.updateTile(cfg, key) {
+            it.copy(treatment = TileTreatment.FLAT_COLOR, flatColorArgb = argb)
+        }.copy(
+            defaultFlatColorArgb = argb,
+            recentColorsArgb = InteractiveTilesLogic.pushRecentColor(cfg.recentColorsArgb, argb),
+        )
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun setSelectedTileFilterKind(kind: TileFilterKind) {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        if (!InteractiveTilesLogic.canAssignFilterKind(cfg, key, kind)) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Up to ${InteractiveTilesLogic.MAX_EXTERNAL_SLOTS} Artperture presets can be mixed at once")
+            }
+            return
+        }
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.updateTile(cfg, key) {
+            it.copy(treatment = TileTreatment.FILTER, filterKind = kind)
+        }.copy(defaultFilterKind = kind)
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun setSelectedTileFilterStrength(strength: Float) {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val clamped = strength.coerceIn(0f, 1f)
+        val nextCfg = InteractiveTilesLogic.updateTile(cfg, key) {
+            it.copy(filterStrength = clamped)
+        }
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun resetSelectedTile() {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        if (key !in cfg.tiles) return
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.resetTile(cfg, key)
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun fillUneditedTiles() {
+        val state = _uiState.value
+        val key = state.selectedTileKey ?: return
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val template = InteractiveTilesLogic.cellStateFor(cfg, key)
+        if (template.treatment == TileTreatment.ORIGINAL) return
+        val bmp = state.previewBitmap
+        val (cols, rows) = InteractiveTilesLogic.effectiveGridDims(
+            cfg,
+            bmp?.width ?: state.originalWidth,
+            bmp?.height ?: state.originalHeight,
+        )
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.fillUneditedTiles(cfg, cols, rows, template)
+        commitInteractiveTiles(nextCfg, selectedKey = key)
+    }
+
+    fun resetAllTiles() {
+        val state = _uiState.value
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        if (cfg.tiles.isEmpty()) return
+        tileHistory.pushSnapshot(cfg)
+        val nextCfg = InteractiveTilesLogic.resetAllTiles(cfg)
+        commitInteractiveTiles(nextCfg, selectedKey = null)
+    }
+
+    fun updateInteractiveTilesGrid(
+        columns: Int? = null,
+        rows: Int? = null,
+        proportionMode: TileProportionMode? = null,
+        showBorders: Boolean? = null,
+        gutterWidth: Float? = null,
+        borderColorArgb: Long? = null,
+        opacity: Float? = null,
+    ) {
+        val cfg = _uiState.value.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val isDiscrete = proportionMode != null || showBorders != null || borderColorArgb != null
+        if (isDiscrete) {
+            tileHistory.pushSnapshot(cfg)
+        }
+        val nextCfg = cfg.copy(
+            columns = columns?.coerceIn(InteractiveTilesLogic.MIN_GRID, InteractiveTilesLogic.MAX_GRID) ?: cfg.columns,
+            rows = rows?.coerceIn(InteractiveTilesLogic.MIN_GRID, InteractiveTilesLogic.MAX_GRID) ?: cfg.rows,
+            proportionMode = proportionMode ?: cfg.proportionMode,
+            showBorders = showBorders ?: cfg.showBorders,
+            gutterWidth = gutterWidth?.coerceIn(0f, 0.08f) ?: cfg.gutterWidth,
+            borderColorArgb = borderColorArgb ?: cfg.borderColorArgb,
+            opacity = opacity?.coerceIn(0f, 1f) ?: cfg.opacity,
+        )
+        commitInteractiveTiles(nextCfg, selectedKey = _uiState.value.selectedTileKey)
+    }
+
+    fun undoTileEdit() {
+        val state = _uiState.value
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val restored = tileHistory.undo(cfg) ?: return
+        commitInteractiveTiles(restored, selectedKey = state.selectedTileKey)
+    }
+
+    fun redoTileEdit() {
+        val state = _uiState.value
+        val cfg = state.effects.filterIsInstance<InteractiveTilesConfig>().firstOrNull() ?: return
+        val restored = tileHistory.redo(cfg) ?: return
+        commitInteractiveTiles(restored, selectedKey = state.selectedTileKey)
+    }
+
+    private fun commitInteractiveTiles(
+        nextCfg: InteractiveTilesConfig,
+        selectedKey: String?,
+    ) {
+        _uiState.update { state ->
+            val nextEffects = state.effects.map { eff ->
+                if (eff is InteractiveTilesConfig) nextCfg else eff
+            }
+            state.copy(
+                effects = nextEffects,
+                selectedTileKey = selectedKey,
+                canUndoTile = tileHistory.canUndo,
+                canRedoTile = tileHistory.canRedo,
+                activePresetId = "custom",
+                hasUnsavedEdits = true,
             )
         }
     }

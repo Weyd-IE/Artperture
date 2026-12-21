@@ -212,6 +212,7 @@ fun EditorScreen(
                         appliedStages = state.appliedStages,
                         effects = state.effects,
                         selectedClothPointIndex = state.selectedClothPointIndex,
+                        selectedTileKey = state.selectedTileKey,
                         maskTool = state.maskTool,
                         maskAddMode = state.maskAddMode,
                         brushSize = state.brushSize,
