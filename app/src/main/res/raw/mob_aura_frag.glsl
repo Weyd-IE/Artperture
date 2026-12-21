@@ -10,7 +10,7 @@ uniform int uUseLocalSource;
 
 uniform float uAuraThickness;    // 0 .. 1
 uniform float uAuraJitter;       // 0 .. 1 (crystal size / psychic wisp turbulence)
-uniform int uPrismaticAura;      // 1 = Prismatic Crystal (Ref 1), 0 = Radiant Outline (Ref 2)
+uniform int uPrismaticAura;      // 1 = Prismatic Crystal, 0 = Radiant Aura (chromatic psychic flames)
 uniform float uSketchDarkness;   // 0 .. 1 (aura intensity)
 uniform float uContourThreshold; // 0 .. 1 (edge sensitivity when Full Image)
 
@@ -62,22 +62,31 @@ float fbm(vec2 p) {
     return v;
 }
 
+float ridgedFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.55;
+    for (int i = 0; i < 3; ++i) {
+        float n = 1.0 - abs(valueNoise(p) * 2.0 - 1.0);
+        v += a * n * n;
+        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.12 + vec2(7.3, 4.1);
+        a *= 0.48;
+    }
+    return v;
+}
+
 // Exact 60-degree equilateral triangular prism lattice (Mob Psycho diamond/crystal aura)
 void equilateralPrismCell(vec2 p, out vec2 triId, out float edgeDist, out float facetShade) {
-    // Skew into 60-degree rhombus coordinates
     vec2 q = vec2(p.x - p.y * 0.57735027, p.y * 1.15470054);
     vec2 cell = floor(q);
     vec2 f = fract(q);
 
     float upper = step(1.0, f.x + f.y);
-    // Barycentric coordinates inside the equilateral triangle
     float b0 = (upper < 0.5) ? f.x : (1.0 - f.x);
     float b1 = (upper < 0.5) ? f.y : (1.0 - f.y);
     float b2 = max(1.0 - b0 - b1, 0.0);
 
     triId = cell * 2.0 + vec2(upper, 0.0);
     edgeDist = min(b0, min(b1, b2));
-    // Smooth internal prism gradient across each triangle face for authentic glass-crystal sheen
     vec2 r = hash22(triId + vec2(4.13, 9.71));
     float grad = b0 * r.x + b1 * r.y + b2 * (1.0 - 0.5 * (r.x + r.y));
     facetShade = clamp(grad, 0.0, 1.0);
@@ -96,60 +105,65 @@ void main() {
     vec2 aspPos = vGlobalUv * aspectScale;
     float selfMask = texture(uMaskTex, clamp(vGlobalUv, 0.0, 1.0)).r;
 
-    float auraRadius = mix(0.022, 0.105, clamp(uAuraThickness, 0.0, 1.0));
+    // Detect selective mask by texture dimensions (Full Image uses the 1x1 white fallback texture),
+    // preventing interior subject pixels (where all local ring samples are 1.0) from triggering Full-Image Sobel edges.
+    ivec2 maskSize = textureSize(uMaskTex, 0);
+    bool hasSelectiveMask = (maskSize.x > 1 || maskSize.y > 1);
+
+    float auraRadius = mix(0.026, 0.118, clamp(uAuraThickness, 0.0, 1.0));
     float detailAmt = clamp(uAuraJitter, 0.0, 1.0);
     float intensity = mix(0.55, 1.35, clamp(uSketchDarkness, 0.0, 1.0));
 
-    // 7-ring x 12-direction smooth continuous distance field to the masked subject silhouette
-    // R8 masks are low-res (256px) and stay hot in L1 texture cache on Adreno 610
-    float minHitD = 1.25;
-    float minInsideD = 1.25;
-    float maxMaskSeen = selfMask;
-    float minMaskSeen = selfMask;
-    vec2 gradAccum = vec2(0.0);
-
-    const int RINGS = 7;
-    const int DIRS = 12;
-    for (int ring = 1; ring <= RINGS; ++ring) {
-        float rf = float(ring) / float(RINGS);
-        float rad = auraRadius * rf;
-        float ringMax = 0.0;
-        float ringMin = 1.0;
-        for (int k = 0; k < DIRS; ++k) {
-            float ang = float(k) * 0.52359877 + float(ring) * 0.261799;
-            vec2 dir = vec2(cos(ang), sin(ang));
-            float ms = texture(uMaskTex, clamp(vGlobalUv + (dir * rad) / aspectScale, 0.0, 1.0)).r;
-            ringMax = max(ringMax, ms);
-            ringMin = min(ringMin, ms);
-            gradAccum += dir * (ms - selfMask) / max(rf, 0.15);
-        }
-        maxMaskSeen = max(maxMaskSeen, ringMax);
-        minMaskSeen = min(minMaskSeen, ringMin);
-
-        // Interpolate exact crossing distance across this ring for zero stepped banding
-        if (ringMax > 0.38 && minHitD > 1.1) {
-            float fracInRing = clamp((0.55 - selfMask) / max(ringMax - selfMask, 0.05), 0.0, 1.0);
-            float prevRf = float(ring - 1) / float(RINGS);
-            minHitD = mix(prevRf, rf, fracInRing);
-        }
-        if (ringMin < 0.50 && minInsideD > 1.1) {
-            float prevRf = float(ring - 1) / float(RINGS);
-            minInsideD = mix(prevRf, rf, 0.5);
-        }
-    }
-
-    bool hasSelectiveMask = (maxMaskSeen - minMaskSeen > 0.04) || (selfMask < 0.96);
-
     float dOut = 1.25;
     float innerEdgeWrap = 0.0;
-    vec2 outNormal = (length(gradAccum) > 1e-4) ? normalize(-gradAccum) : vec2(0.0, -1.0);
+    vec2 outNormal = vec2(0.0, -1.0);
 
     if (hasSelectiveMask) {
+        // 7-ring x 12-direction continuous distance field to the masked subject silhouette
+        float minHitD = 1.25;
+        float minInsideD = 1.25;
+        vec2 gradAccum = vec2(0.0);
+
+        const int RINGS = 8;
+        const int DIRS = 12;
+        float prevRingMax = selfMask;
+        float prevRingMin = selfMask;
+        for (int ring = 1; ring <= RINGS; ++ring) {
+            float rf = float(ring) / float(RINGS);
+            float rad = auraRadius * rf;
+            float ringMax = 0.0;
+            float ringMin = 1.0;
+            for (int k = 0; k < DIRS; ++k) {
+                float ang = float(k) * 0.52359877 + float(ring) * 0.261799;
+                vec2 dir = vec2(cos(ang), sin(ang));
+                float ms = texture(uMaskTex, clamp(vGlobalUv + (dir * rad) / aspectScale, 0.0, 1.0)).r;
+                ringMax = max(ringMax, ms);
+                ringMin = min(ringMin, ms);
+                gradAccum += dir * (ms - selfMask) / max(rf, 0.15);
+            }
+            if (ringMax > 0.42 && minHitD > 1.1) {
+                float fracInRing = clamp((0.42 - prevRingMax) / max(ringMax - prevRingMax, 0.02), 0.0, 1.0);
+                float prevRf = float(ring - 1) / float(RINGS);
+                minHitD = mix(prevRf, rf, fracInRing);
+            }
+            if (ringMin < 0.48 && minInsideD > 1.1) {
+                float fracInRing = clamp((prevRingMin - 0.48) / max(prevRingMin - ringMin, 0.02), 0.0, 1.0);
+                float prevRf = float(ring - 1) / float(RINGS);
+                minInsideD = mix(prevRf, rf, fracInRing);
+            }
+            prevRingMax = ringMax;
+            prevRingMin = ringMin;
+        }
+
+        if (length(gradAccum) > 1e-4) {
+            outNormal = normalize(-gradAccum);
+        }
+
         if (selfMask < 0.55) {
             dOut = minHitD;
         } else {
-            // Subtle colored rim-light wrap just inside the subject's boundary (like Ref Image 2)
-            innerEdgeWrap = (1.0 - smoothstep(0.0, 0.22, minInsideD)) * smoothstep(0.55, 0.88, selfMask);
+            // Subtle rim wrap strictly on the outer silhouette edge of the masked subject
+            innerEdgeWrap = (1.0 - smoothstep(0.0, 0.18, minInsideD)) * smoothstep(0.55, 0.88, selfMask);
         }
     } else {
         // Full-Image fallback: soft high-contrast silhouette detection
@@ -162,7 +176,9 @@ void main() {
         float bl = luma(texture(uSourceTex, globalToSourceUv(vGlobalUv + vec2(-texel.x, texel.y))).rgb);
         float b  = luma(texture(uSourceTex, globalToSourceUv(vGlobalUv + vec2(0.0,      texel.y))).rgb);
         float br = luma(texture(uSourceTex, globalToSourceUv(vGlobalUv + vec2(texel.x,  texel.y))).rgb);
-        float edge = length(vec2(-tl - 2.0 * l - bl + tr + 2.0 * r + br, -tl - 2.0 * t - tr + bl + 2.0 * b + br));
+        vec2 sobelGrad = vec2(-tl - 2.0 * l - bl + tr + 2.0 * r + br, -tl - 2.0 * t - tr + bl + 2.0 * b + br);
+        float edge = length(sobelGrad);
+        if (edge > 1e-4) outNormal = normalize(sobelGrad);
         float thresh = mix(0.45, 0.14, clamp(uContourThreshold, 0.0, 1.0));
         float eMask = smoothstep(thresh, thresh + 0.36, edge);
         if (eMask > 0.01) {
@@ -175,18 +191,20 @@ void main() {
         return;
     }
 
+    // Smooth exterior guard so feathered selective masks never bleed inward onto the subject
+    float outsideFade = hasSelectiveMask ? (1.0 - smoothstep(0.28, 0.62, selfMask)) : 1.0;
+
     // Organic psychic flame/energy wisps stretching outward along silhouette normal
     vec2 wispCoord = aspPos * mix(16.0, 32.0, detailAmt) - outNormal * 1.4;
     float wisp = fbm(wispCoord);
     float wispFine = fbm(aspPos * mix(34.0, 62.0, detailAmt) + vec2(5.2, 11.4));
     float flameMod = (wisp - 0.45) * (0.34 + 0.34 * detailAmt) + (wispFine - 0.5) * 0.16;
-
     float dWarped = clamp(dOut + flameMod * smoothstep(0.04, 0.45, dOut), 0.0, 1.25);
 
     vec3 outCol = origColor;
 
     if (uPrismaticAura == 1) {
-        // REF 1: Mob Psycho Prismatic 60-degree Triangular Crystal Aura
+        // MODE 1: Prismatic 60-degree Triangular Crystal Aura (strictly outside masked subject)
         float prismScale = mix(34.0, 68.0, 1.0 - clamp(uAuraThickness, 0.0, 1.0) * 0.45);
         vec2 triId;
         float triEdge;
@@ -194,7 +212,6 @@ void main() {
         equilateralPrismCell(aspPos * prismScale, triId, triEdge, facetShade);
         vec2 triRnd = hash22(triId * 3.17 + vec2(2.3, 8.9));
 
-        // Vertical + random Mob Psycho jewel palette: violet/purple near top, electric cyan/blue lower down
         float heightMix = clamp(vGlobalUv.y * 1.35 - 0.15 + (triRnd.x - 0.5) * 0.45, 0.0, 1.0);
         vec3 deepViolet = vec3(0.38, 0.08, 0.72);
         vec3 brightViolet = vec3(0.76, 0.24, 1.0);
@@ -206,65 +223,102 @@ void main() {
         vec3 botCol = mix(deepBlue, electricCyan, facetShade);
         vec3 facetCol = mix(topCol, botCol, heightMix);
 
-        // Crisp dark crystal facet grooves + sparkling white diamond highlights (authentic stained-glass prism pop)
         float sparkle = pow(facetShade, 3.2) * step(0.45, triRnd.y);
         float edgeBevel = smoothstep(0.0, 0.14, triEdge);
         facetCol = facetCol * mix(0.55, 1.15, edgeBevel) + vec3(0.95, 0.97, 1.0) * sparkle * 0.78;
         facetCol = clamp(facetCol * intensity, 0.0, 1.0);
 
-        // Smooth inner crystal belt dissolving into a wide, misty violet/cyan atmospheric halo
-        float outerFade = pow(clamp(1.0 - dWarped, 0.0, 1.0), 1.65);
+        float outerFade = pow(clamp(1.0 - dWarped, 0.0, 1.0), 1.65) * outsideFade;
         float crystalBand = smoothstep(0.78, 0.12, dWarped) * (0.45 + 0.55 * edgeBevel);
-        float softMist = exp(-dWarped * 2.6) * clamp(1.0 - dOut, 0.0, 1.0);
+        float softMist = exp(-dWarped * 2.6) * clamp(1.0 - dOut, 0.0, 1.0) * outsideFade;
         vec3 mistCol = mix(vec3(0.58, 0.16, 0.95), vec3(0.16, 0.70, 1.0), heightMix) * intensity;
 
-        if (dOut < 1.05) {
-            // Blend rich saturated crystal facets cleanly over the background (no flat white washout)
+        if (dOut < 1.05 && outsideFade > 0.002) {
             vec3 auraLayer = mix(mistCol, facetCol, clamp(crystalBand * 1.15, 0.0, 1.0));
             float coverAlpha = clamp(outerFade * (0.68 + 0.28 * crystalBand), 0.0, 0.94);
             vec3 blended = mix(origColor, auraLayer, coverAlpha);
-            // Add luminous outer glow bloom
             blended = clamp(blended + mistCol * softMist * 0.34 + vec3(0.95, 0.97, 1.0) * sparkle * crystalBand * outerFade * 0.35, 0.0, 1.0);
             outCol = blended;
         }
-        // Subtle crisp violet/cyan rim wrap on subject edge
         if (innerEdgeWrap > 0.002) {
             vec3 rimTint = mix(vec3(0.78, 0.36, 1.0), vec3(0.28, 0.88, 1.0), clamp(vGlobalUv.y * 1.2, 0.0, 1.0));
-            outCol = clamp(outCol + rimTint * innerEdgeWrap * 0.28 * intensity, 0.0, 1.0);
+            outCol = clamp(outCol + rimTint * innerEdgeWrap * 0.24 * intensity, 0.0, 1.0);
         }
     } else {
-        // REF 2: Translucent optical psychic energy aura (organic golden/emerald/crimson shifting glow + rising wisps)
-        float outsideFade = 1.0 - smoothstep(0.22, 0.72, selfMask);
+        // MODE 0: Radiant Psychic Aura — billowing multi-layer energy flames + chromatic aberration
         if (dOut < 1.05 && outsideFade > 0.002) {
-            // Upward-stretched organic psychic flame wisps
-            vec2 flameUv = vec2(aspPos.x * mix(14.0, 26.0, detailAmt), aspPos.y * mix(9.0, 18.0, detailAmt));
-            float flameNoise = fbm(flameUv + vec2(0.0, dOut * 1.8));
-            float dFlame = clamp(dOut + (flameNoise - 0.48) * (0.42 + 0.35 * detailAmt) * smoothstep(0.05, 0.55, dOut), 0.0, 1.25);
+            // Upward-rising turbulent flame plumes + fine crackling psychic energy tendrils
+            vec2 risePos = vec2(aspPos.x * mix(12.0, 24.0, detailAmt), aspPos.y * mix(7.0, 15.0, detailAmt));
+            float plume = fbm(risePos - outNormal * 1.6 + vec2(0.0, dOut * 1.5));
+            float tendril = ridgedFbm(risePos * 1.65 - outNormal * 2.2 + vec2(4.1, 2.7));
+            float flameShape = (plume - 0.44) * (0.44 + 0.34 * detailAmt) + (tendril - 0.48) * (0.24 + 0.16 * detailAmt);
 
-            // Smooth exponential optical glow falloff (never an opaque hard-edged sticker band)
-            float softGlow = exp(-dFlame * 2.55) * clamp(1.0 - dOut * 0.92, 0.0, 1.0) * outsideFade;
-            float tightRim = exp(-dFlame * 7.5) * clamp(1.0 - dOut, 0.0, 1.0) * outsideFade;
-            float outerMist = pow(clamp(1.0 - dFlame, 0.0, 1.0), 2.3) * outsideFade;
+            // Chromatic-aberration split across the billowing aura field (R pushed outward, B pulled inward)
+            float caDelta = (0.065 + 0.095 * clamp(uAuraThickness, 0.0, 1.0)) * (0.65 + 0.35 * detailAmt);
+            float warpAmt = smoothstep(0.02, 0.48, dOut);
+            float dR = clamp(dOut - caDelta + flameShape * warpAmt, 0.0, 1.25);
+            float dG = clamp(dOut           + flameShape * warpAmt, 0.0, 1.25);
+            float dB = clamp(dOut + caDelta + flameShape * warpAmt, 0.0, 1.25);
 
-            // Organic color variation flowing around the body (emerald, warm gold, fiery crimson-violet)
-            float colorFlow = fbm(aspPos * 5.5 + vec2(3.7, 1.9));
-            vec3 emerald = vec3(0.32, 0.95, 0.34);
-            vec3 warmGold = vec3(1.0, 0.84, 0.24);
-            vec3 deepCrimson = vec3(0.92, 0.14, 0.32);
+            // Per-channel billowing aura envelopes (visible on BOTH bright white walls and dark backgrounds!)
+            vec3 auraEnv = vec3(
+                pow(clamp(1.0 - dR, 0.0, 1.0), 1.55),
+                pow(clamp(1.0 - dG, 0.0, 1.0), 1.55),
+                pow(clamp(1.0 - dB, 0.0, 1.0), 1.55)
+            ) * outsideFade;
 
-            vec3 innerEnergy = mix(emerald, warmGold, smoothstep(0.28, 0.72, colorFlow));
-            vec3 energyCol = mix(deepCrimson, innerEnergy, smoothstep(0.15, 0.72, softGlow));
+            vec3 coreEnv = vec3(
+                exp(-dR * 5.2),
+                exp(-dG * 5.2),
+                exp(-dB * 5.2)
+            ) * outsideFade;
 
-            // Translucent color-dodge/screen optical light blend so background stays natural underneath
-            vec3 lightAdd = (energyCol * softGlow * 0.68 + warmGold * tightRim * 0.42 + deepCrimson * outerMist * 0.30) * intensity;
-            vec3 opticalBloom = 1.0 - (1.0 - origColor) * (1.0 - clamp(lightAdd, 0.0, 0.92));
-            // Subtle warm atmospheric tint around outer glow
-            outCol = clamp(mix(opticalBloom, opticalBloom + lightAdd * 0.18, softGlow), 0.0, 1.0);
+            float auraStrength = clamp(max(auraEnv.r, max(auraEnv.g, auraEnv.b)), 0.0, 1.0);
+
+            // Localized optical chromatic aberration warping the background air inside the psychic aura
+            float bgCaShift = (0.003 + 0.011 * clamp(uAuraThickness, 0.0, 1.0)) * auraStrength * outsideFade;
+            vec2 caVec = (outNormal * bgCaShift + vec2(0.0, -bgCaShift * 0.35)) / aspectScale;
+            vec3 refractedBg = vec3(
+                texture(uSourceTex, globalToSourceUv(clamp(vGlobalUv + caVec, 0.001, 0.999))).r,
+                texture(uSourceTex, globalToSourceUv(vGlobalUv)).g,
+                texture(uSourceTex, globalToSourceUv(clamp(vGlobalUv - caVec, 0.001, 0.999))).b
+            );
+
+            // Flowing psychic energy palette (warm white-gold inner core, shifting cyan/violet/magenta flames)
+            float flow = fbm(aspPos * 4.2 + vec2(2.1, 6.4));
+            float heightGrad = clamp(vGlobalUv.y * 1.15 + (flow - 0.5) * 0.55, 0.0, 1.0);
+            vec3 innerHot = vec3(1.0, 0.96, 0.84);
+            vec3 midEnergy = mix(vec3(0.92, 0.26, 0.82), vec3(0.14, 0.82, 1.0), heightGrad);
+            vec3 outerFlame = mix(vec3(0.48, 0.14, 0.95), vec3(0.08, 0.58, 0.98), heightGrad);
+
+            vec3 baseAuraCol = mix(outerFlame, midEnergy, smoothstep(0.16, 0.66, auraEnv.g));
+            baseAuraCol = mix(baseAuraCol, innerHot, clamp(coreEnv.g * 0.82, 0.0, 1.0));
+
+            // Explicit RGB chromatic-aberration fringes (crimson-red outer edge + electric cyan-blue inner edge)
+            vec3 caFringe = vec3(
+                max(auraEnv.r - auraEnv.g, 0.0) * 1.85 + max(coreEnv.r - coreEnv.g, 0.0) * 1.25,
+                max(auraEnv.b - auraEnv.g, 0.0) * 0.85,
+                max(auraEnv.b - auraEnv.g, 0.0) * 1.95 + max(coreEnv.b - coreEnv.g, 0.0) * 1.35
+            );
+            vec3 auraLayer = clamp((baseAuraCol * (0.72 + 0.42 * tendril) + caFringe * 0.90) * intensity, 0.0, 1.0);
+
+            // Alpha-composite billowing aura cleanly over refracted background (pops even on bright white walls!)
+            float coverAlpha = clamp(auraStrength * (0.58 + 0.34 * tendril) + coreEnv.g * 0.35, 0.0, 0.92);
+            vec3 blended = mix(refractedBg, auraLayer, coverAlpha);
+
+            // Soft additive psychic bloom & crackling energy highlights
+            float mistBloom = exp(-dG * 2.4) * clamp(1.0 - dOut, 0.0, 1.0) * outsideFade;
+            blended = clamp(
+                blended + (midEnergy * mistBloom * 0.28 + innerHot * coreEnv.g * tendril * 0.34 + caFringe * 0.35) * intensity,
+                0.0,
+                1.0
+            );
+            outCol = blended;
         }
+        // Subtle chromatic rim-light wrap on the silhouette edge of the subject
         if (innerEdgeWrap > 0.002) {
-            float colorFlow = fbm(aspPos * 5.5 + vec2(3.7, 1.9));
-            vec3 rimCol = mix(vec3(0.95, 0.22, 0.34), vec3(1.0, 0.90, 0.42), colorFlow);
-            outCol = clamp(outCol + rimCol * innerEdgeWrap * 0.26 * intensity, 0.0, 1.0);
+            vec3 rimCol = mix(vec3(0.96, 0.36, 0.78), vec3(0.32, 0.86, 1.0), clamp(vGlobalUv.y * 1.15, 0.0, 1.0));
+            outCol = clamp(outCol + rimCol * innerEdgeWrap * 0.24 * intensity, 0.0, 1.0);
         }
     }
 

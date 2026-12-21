@@ -136,6 +136,7 @@ data class WorkspaceCallbacks(
     val onToggleAppliedStageVisibility: (String) -> Unit,
     val onMoveAppliedStage: (String, Int) -> Unit,
     val onRemoveAppliedStage: (String) -> Unit,
+    val onEraseAppliedStage: (String) -> Unit,
     val onClearAppliedStages: () -> Unit,
     val onResetStyle: () -> Unit,
     val onResetColor: () -> Unit,
@@ -1134,11 +1135,16 @@ private fun LayersTabContent(
     var renamingLayer by remember { mutableStateOf<PaperCutLayer?>(null) }
 
     if (state.maskTool != MaskTool.NONE) {
-        val targetLabel = if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
-            val lName = paperCfg?.layers?.firstOrNull { it.id == state.selectedPaperLayerId }?.name ?: "Layer"
-            "Editing Layer: $lName"
-        } else {
-            "Editing Mask Selection"
+        val targetLabel = when (state.maskEditTarget) {
+            MaskEditTarget.APPLIED_STAGE -> {
+                val sName = state.appliedStages.firstOrNull { it.id == state.selectedAppliedStageId }?.styleName ?: "Filter"
+                "Erase Filter: $sName"
+            }
+            MaskEditTarget.PAPER_CUT_LAYER -> {
+                val lName = paperCfg?.layers?.firstOrNull { it.id == state.selectedPaperLayerId }?.name ?: "Layer"
+                "Editing Layer: $lName"
+            }
+            MaskEditTarget.EFFECT_MASK -> "Editing Mask Selection"
         }
         MaskEditToolbarContent(
             targetLabel = targetLabel,
@@ -1218,6 +1224,17 @@ private fun LayersTabContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = { callbacks.onEraseAppliedStage(stage.id) },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Brush,
+                                contentDescription = "Erase or mask applied filter",
+                                tint = ArtpertureColors.AccentAmber,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                         IconButton(
                             onClick = { callbacks.onMoveAppliedStage(stage.id, -1) },
                             enabled = idx > 0,
@@ -1542,15 +1559,16 @@ private fun MaskEditToolbarContent(
                 label = { Text("Point") },
             )
             Spacer(Modifier.weight(1f))
+            val isAppliedErase = state.maskEditTarget == MaskEditTarget.APPLIED_STAGE
             FilterChip(
                 selected = state.maskAddMode,
                 onClick = { callbacks.onSetMaskAddMode(true) },
-                label = { Text("Add +") },
+                label = { Text(if (isAppliedErase) "Restore +" else "Add +") },
             )
             FilterChip(
                 selected = !state.maskAddMode,
                 onClick = { callbacks.onSetMaskAddMode(false) },
-                label = { Text("Sub -") },
+                label = { Text(if (isAppliedErase) "Erase -" else "Sub -") },
             )
         }
 

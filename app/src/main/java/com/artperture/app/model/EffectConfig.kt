@@ -358,9 +358,11 @@ enum class CyberpsychosisPalette {
 @SerialName("cyberpsychosis")
 data class CyberpsychosisConfig(
     val echoCount: Int = 4,
-    val spread: Float = 0.08f,
-    val warpAmount: Float = 0.55f,
-    val neonEdgeStrength: Float = 0.82f,
+    val spread: Float = 0.095f,
+    val warpAmount: Float = 0.52f,
+    val neonEdgeStrength: Float = 0.75f,
+    val subjectClarity: Float = 0.84f,
+    val glitchIntensity: Float = 0.52f,
     val palette: CyberpsychosisPalette = CyberpsychosisPalette.LUCY_NEON,
     override val opacity: Float = 1f,
     override val enabled: Boolean = true,

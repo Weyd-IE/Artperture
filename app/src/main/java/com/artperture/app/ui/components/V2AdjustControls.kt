@@ -236,6 +236,7 @@ fun V2EffectAdjustControls(
     }
 
     effects.filterIsInstance<CyberpsychosisConfig>().firstOrNull()?.let { cfg ->
+        var showAdvancedCyber by remember { mutableStateOf(false) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CyberpsychosisPalette.entries.forEach { pal ->
                 FilterChip(
@@ -265,8 +266,22 @@ fun V2EffectAdjustControls(
         V2Slider("Neon Edges", "${(cfg.neonEdgeStrength * 100).roundToInt()}%", cfg.neonEdgeStrength, 0f..1f) { v ->
             onMutate { if (it is CyberpsychosisConfig) it.copy(neonEdgeStrength = v) else it }
         }
-        V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
-            onMutate { if (it is CyberpsychosisConfig) it.copy(opacity = v) else it }
+        TextButton(onClick = { showAdvancedCyber = !showAdvancedCyber }) {
+            Text(
+                text = if (showAdvancedCyber) "Hide Advanced" else "Advanced Controls",
+                color = ArtpertureColors.AccentAmber,
+            )
+        }
+        if (showAdvancedCyber) {
+            V2Slider("Subject Clarity", "${(cfg.subjectClarity * 100).roundToInt()}%", cfg.subjectClarity, 0f..1f) { v ->
+                onMutate { if (it is CyberpsychosisConfig) it.copy(subjectClarity = v) else it }
+            }
+            V2Slider("Glitch Intensity", "${(cfg.glitchIntensity * 100).roundToInt()}%", cfg.glitchIntensity, 0f..1f) { v ->
+                onMutate { if (it is CyberpsychosisConfig) it.copy(glitchIntensity = v) else it }
+            }
+            V2Slider("Effect Opacity", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0f..1f) { v ->
+                onMutate { if (it is CyberpsychosisConfig) it.copy(opacity = v) else it }
+            }
         }
     }
 

@@ -793,13 +793,49 @@ object PresetCatalog {
                 id = "cyberpsychosis_lucy",
                 name = "Neon Vertigo",
                 styleId = STYLE_CYBERPSYCHOSIS,
-                effects = listOf(CyberpsychosisConfig(palette = CyberpsychosisPalette.LUCY_NEON)),
+                effects = listOf(
+                    CyberpsychosisConfig(
+                        echoCount = 4,
+                        spread = 0.10f,
+                        warpAmount = 0.52f,
+                        neonEdgeStrength = 0.75f,
+                        subjectClarity = 0.84f,
+                        glitchIntensity = 0.55f,
+                        palette = CyberpsychosisPalette.LUCY_NEON,
+                    )
+                ),
+            ),
+            ArtPreset(
+                id = "cyberpsychosis_chrome",
+                name = "Chrome Overload",
+                styleId = STYLE_CYBERPSYCHOSIS,
+                effects = listOf(
+                    CyberpsychosisConfig(
+                        echoCount = 5,
+                        spread = 0.12f,
+                        warpAmount = 0.65f,
+                        neonEdgeStrength = 0.82f,
+                        subjectClarity = 0.78f,
+                        glitchIntensity = 0.72f,
+                        palette = CyberpsychosisPalette.CHROME_RED,
+                    )
+                ),
             ),
             ArtPreset(
                 id = "cyberpsychosis_ghost",
                 name = "Original Echo",
                 styleId = STYLE_CYBERPSYCHOSIS,
-                effects = listOf(CyberpsychosisConfig(palette = CyberpsychosisPalette.ORIGINAL_GHOST, neonEdgeStrength = 0.25f)),
+                effects = listOf(
+                    CyberpsychosisConfig(
+                        echoCount = 4,
+                        spread = 0.085f,
+                        warpAmount = 0.38f,
+                        neonEdgeStrength = 0.22f,
+                        subjectClarity = 0.86f,
+                        glitchIntensity = 0.25f,
+                        palette = CyberpsychosisPalette.ORIGINAL_GHOST,
+                    )
+                ),
             ),
             // Spatial Slash (Reality Cleave)
             ArtPreset(
@@ -957,7 +993,7 @@ object PresetCatalog {
             ),
             ArtPreset(
                 id = "mob_aura_white",
-                name = "Radiant Outline",
+                name = "Radiant Aura",
                 styleId = STYLE_MOB_AURA,
                 effects = listOf(MobAuraConfig(prismaticAura = false)),
             ),

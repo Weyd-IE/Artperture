@@ -86,7 +86,7 @@ class ShaderContractTest {
             "stained_glass_frag.glsl" to listOf("uCellSize", "uGroutWidth", "uGlassLuminance", "uJitter"),
             "lut_grade_frag.glsl" to listOf("sampler3D uLutTex", "uLutSize", "uIntensity"),
             "sandevistan_frag.glsl" to listOf("uP0", "uP1", "uP2", "uCurveCount", "uCurvePoints", "uTrailCount", "uFadeStrength", "uOutlineGlow", "uLayerOrder", "uColorStart", "uColorMid", "uColorEnd"),
-            "cyberpsychosis_frag.glsl" to listOf("uEchoCount", "uSpread", "uWarpAmount", "uNeonEdgeStrength", "uPalette"),
+            "cyberpsychosis_frag.glsl" to listOf("uEchoCount", "uSpread", "uWarpAmount", "uNeonEdgeStrength", "uSubjectClarity", "uGlitchIntensity", "uPalette"),
             "spatial_slash_frag.glsl" to listOf("uSlashCount", "uSlashes", "uOffsetAmount", "uTearOpen", "uSeamWidth", "uChromaticFringe", "uGlowIntensity", "uSeamColor", "uEdgeIrregularity", "uVoidDepth"),
             "singularity_frag.glsl" to listOf("uAnchorCount", "uAnchors", "uPullStrength", "uTwistStrength", "uEventHorizon", "uEinsteinRing", "uChromaticFringe"),
             "portal_ripple_frag.glsl" to listOf("uShapeMode", "uRippleMode", "uCenter", "uFrameSize", "uRippleFrequency", "uWarpStrength", "uRefraction", "uEdgeRimGlow", "uInvertPortal"),

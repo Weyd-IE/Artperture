@@ -19,6 +19,7 @@ import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.ui.EditorViewModel
 import com.artperture.app.ui.MaskEditTarget
+import com.artperture.app.ui.MaskTool
 import com.artperture.app.ui.components.CanvasExtraCallbacks
 import com.artperture.app.ui.components.EditorScreen
 import com.artperture.app.ui.components.WorkspaceCallbacks
@@ -84,6 +85,13 @@ class MainActivity : ComponentActivity() {
                         onToggleAppliedStageVisibility = viewModel::toggleAppliedStageVisibility,
                         onMoveAppliedStage = viewModel::moveAppliedStage,
                         onRemoveAppliedStage = viewModel::removeAppliedStage,
+                        onEraseAppliedStage = { stageId ->
+                            viewModel.enterMaskEditMode(
+                                tool = MaskTool.BRUSH,
+                                target = MaskEditTarget.APPLIED_STAGE,
+                                appliedStageId = stageId,
+                            )
+                        },
                         onClearAppliedStages = viewModel::clearAppliedStages,
                         onResetStyle = viewModel::resetActiveStyle,
                         onResetColor = viewModel::resetColorAdjustments,

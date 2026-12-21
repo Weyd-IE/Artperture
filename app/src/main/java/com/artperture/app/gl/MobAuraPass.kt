@@ -15,7 +15,11 @@ class MobAuraPass(context: Context) : RenderPass<MobAuraConfig> {
         fullWidth: Int,
         fullHeight: Int,
         isFirstPass: Boolean,
-    ): Int = if (isFirstPass || !config.enabled || config.opacity <= 0.001f) 0 else 10
+    ): Int {
+        if (isFirstPass || !config.enabled || config.opacity <= 0.001f) return 0
+        val maxDim = maxOf(fullWidth, fullHeight).toFloat()
+        return kotlin.math.ceil(0.03f * maxDim).toInt().coerceIn(16, 48)
+    }
 
     override fun render(context: PassContext, config: MobAuraConfig) {
         context.bindCommonUniforms(program, if (config.enabled) config.opacity else 0f)

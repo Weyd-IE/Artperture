@@ -44,6 +44,7 @@ enum class MaskTool {
 enum class MaskEditTarget {
     EFFECT_MASK,
     PAPER_CUT_LAYER,
+    APPLIED_STAGE,
 }
 
 data class EditorUiState(
@@ -71,6 +72,7 @@ data class EditorUiState(
     val maskTool: MaskTool = MaskTool.NONE,
     val maskEditTarget: MaskEditTarget = MaskEditTarget.EFFECT_MASK,
     val selectedPaperLayerId: String? = null,
+    val selectedAppliedStageId: String? = null,
     val maskAddMode: Boolean = true,
     val brushSize: Float = 0.08f,
     val brushHardness: Float = 0.65f,

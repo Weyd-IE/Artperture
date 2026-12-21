@@ -99,6 +99,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private sealed class UndoTarget {
         data object Effect : UndoTarget()
         data class Paper(val layerId: String) : UndoTarget()
+        data class AppliedStage(val stageId: String) : UndoTarget()
     }
 
     private data class MaskUndoSnapshot(
@@ -119,6 +120,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private var paperMaskSourceBitmap: Bitmap? = null
     private var paperMaskLastCount: Int = -1
     private var paperMaskLastSimp: Float = -1f
+
+    private val appliedStageMasks = LinkedHashMap<String, Triple<FloatArray, Int, Int>>()
 
     private val undoStack = ArrayDeque<MaskUndoSnapshot>()
 
@@ -216,6 +219,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     effectMaskBuffer = null
                     effectMaskSeedBitmap = null
                     paperCutLayerMasks.clear()
+                    appliedStageMasks.clear()
                     paperMaskSourceBitmap = null
                     paperMaskLastCount = -1
                     undoStack.clear()
@@ -360,6 +364,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         synchronized(maskBufferLock) {
             effectMaskBuffer = null
             effectMaskSeedBitmap = null
+            appliedStageMasks.remove(last.id)
             undoStack.clear()
         }
         _uiState.update { cur ->
@@ -404,18 +409,37 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun removeAppliedStage(stageId: String) {
+        synchronized(maskBufferLock) {
+            appliedStageMasks.remove(stageId)
+        }
         _uiState.update { state ->
+            val editingRemoved = state.maskEditTarget == MaskEditTarget.APPLIED_STAGE &&
+                state.selectedAppliedStageId == stageId
             state.copy(
                 appliedStages = state.appliedStages.filterNot { it.id == stageId },
+                maskTool = if (editingRemoved) MaskTool.NONE else state.maskTool,
+                selectedAppliedStageId = if (editingRemoved) null else state.selectedAppliedStageId,
+                overlayMaskData = if (editingRemoved) null else state.overlayMaskData,
+                polygonPoints = if (editingRemoved) emptyList() else state.polygonPoints,
+                showMaskOverlay = if (editingRemoved) false else state.showMaskOverlay,
                 hasUnsavedEdits = true,
             )
         }
     }
 
     fun clearAppliedStages() {
+        synchronized(maskBufferLock) {
+            appliedStageMasks.clear()
+        }
         _uiState.update { state ->
+            val editingApplied = state.maskEditTarget == MaskEditTarget.APPLIED_STAGE
             state.copy(
                 appliedStages = emptyList(),
+                maskTool = if (editingApplied) MaskTool.NONE else state.maskTool,
+                selectedAppliedStageId = null,
+                overlayMaskData = if (editingApplied) null else state.overlayMaskData,
+                polygonPoints = if (editingApplied) emptyList() else state.polygonPoints,
+                showMaskOverlay = if (editingApplied) false else state.showMaskOverlay,
                 hasUnsavedEdits = true,
                 snackbarMessage = "Cleared applied filter stack",
             )
@@ -526,11 +550,34 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         tool: MaskTool = MaskTool.BRUSH,
         target: MaskEditTarget = MaskEditTarget.EFFECT_MASK,
         paperLayerId: String? = null,
+        appliedStageId: String? = null,
     ) {
         val state = _uiState.value
         val bmp = state.previewBitmap ?: return
 
-        if (target == MaskEditTarget.PAPER_CUT_LAYER && paperLayerId != null) {
+        if (target == MaskEditTarget.APPLIED_STAGE && appliedStageId != null) {
+            val stage = state.appliedStages.firstOrNull { it.id == appliedStageId } ?: return
+            _uiState.update {
+                it.copy(
+                    maskEditTarget = MaskEditTarget.APPLIED_STAGE,
+                    selectedAppliedStageId = appliedStageId,
+                    maskTool = tool,
+                    maskAddMode = false, // Start directly in Erase mode so user can erase the applied filter
+                    polygonPoints = emptyList(),
+                    showMaskOverlay = false, // Keep live filter visible while erasing
+                    overlayMaskData = stage.maskData,
+                )
+            }
+            viewModelScope.launch(maskEditDispatcher) {
+                val (buf, w, h) = ensureAppliedStageMaskBuffer(bmp, stage)
+                val previewOverlay = maskGenerator.generateMaskFromFloatBuffer(buf.copyOf(), w, h, 0f, false)
+                _uiState.update { cur ->
+                    if (cur.maskEditTarget == MaskEditTarget.APPLIED_STAGE && cur.selectedAppliedStageId == appliedStageId) {
+                        cur.copy(overlayMaskData = previewOverlay)
+                    } else cur
+                }
+            }
+        } else if (target == MaskEditTarget.PAPER_CUT_LAYER && paperLayerId != null) {
             _uiState.update {
                 it.copy(
                     maskEditTarget = MaskEditTarget.PAPER_CUT_LAYER,
@@ -582,6 +629,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 maskTool = MaskTool.NONE,
+                selectedAppliedStageId = null,
                 polygonPoints = emptyList(),
                 overlayMaskData = null,
                 showMaskOverlay = false,
@@ -619,7 +667,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val bmp = state.previewBitmap ?: return
         viewModelScope.launch(maskEditDispatcher) {
-            if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            if (state.maskEditTarget == MaskEditTarget.APPLIED_STAGE) {
+                val stageId = state.selectedAppliedStageId ?: return@launch
+                val stage = state.appliedStages.firstOrNull { it.id == stageId } ?: return@launch
+                val (buf, w, h) = ensureAppliedStageMaskBuffer(bmp, stage)
+                val snap = synchronized(maskBufferLock) { buf.copyOf() }
+                pushUndoSnapshot(UndoTarget.AppliedStage(stageId), w, h, snap)
+            } else if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
                 val layerId = state.selectedPaperLayerId ?: return@launch
                 val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return@launch
                 ensurePaperCutMasksPopulated(bmp, paperCfg)
@@ -641,7 +695,27 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val bmp = state.previewBitmap ?: return
         viewModelScope.launch(maskEditDispatcher) {
-            if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            if (state.maskEditTarget == MaskEditTarget.APPLIED_STAGE) {
+                val stageId = state.selectedAppliedStageId ?: return@launch
+                val stage = _uiState.value.appliedStages.firstOrNull { it.id == stageId } ?: return@launch
+                val (buf, w, h) = ensureAppliedStageMaskBuffer(bmp, stage)
+                val bufCopy = synchronized(maskBufferLock) {
+                    MaskDrawingEngine.paintBrushStroke(
+                        buffer = buf,
+                        width = w,
+                        height = h,
+                        x0 = x0,
+                        y0 = y0,
+                        x1 = x1,
+                        y1 = y1,
+                        radiusNorm = state.brushSize,
+                        hardness = state.brushHardness,
+                        isAdd = state.maskAddMode,
+                    )
+                    buf.copyOf()
+                }
+                publishAppliedStageMaskEdit(stageId, bufCopy, w, h)
+            } else if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
                 val layerId = state.selectedPaperLayerId ?: return@launch
                 val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return@launch
                 ensurePaperCutMasksPopulated(bmp, paperCfg)
@@ -734,7 +808,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(polygonPoints = emptyList()) }
 
         viewModelScope.launch(maskEditDispatcher) {
-            if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            if (state.maskEditTarget == MaskEditTarget.APPLIED_STAGE) {
+                val stageId = state.selectedAppliedStageId ?: return@launch
+                val stage = _uiState.value.appliedStages.firstOrNull { it.id == stageId } ?: return@launch
+                val (buf, w, h) = ensureAppliedStageMaskBuffer(bmp, stage)
+                val (beforeSnap, afterSnap) = synchronized(maskBufferLock) {
+                    val before = buf.copyOf()
+                    MaskDrawingEngine.rasterizePolygon(
+                        buffer = buf,
+                        width = w,
+                        height = h,
+                        vertices = pts,
+                        featherPx = 1.5f,
+                        isAdd = state.maskAddMode,
+                    )
+                    before to buf.copyOf()
+                }
+                pushUndoSnapshot(UndoTarget.AppliedStage(stageId), w, h, beforeSnap)
+                publishAppliedStageMaskEdit(stageId, afterSnap, w, h)
+            } else if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
                 val layerId = state.selectedPaperLayerId ?: return@launch
                 val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return@launch
                 ensurePaperCutMasksPopulated(bmp, paperCfg)
@@ -812,6 +904,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 }
+                is UndoTarget.AppliedStage -> {
+                    synchronized(maskBufferLock) {
+                        appliedStageMasks[t.stageId] = Triple(snap.buffer.copyOf(), snap.width, snap.height)
+                    }
+                    val restored = maskGenerator.generateMaskFromFloatBuffer(snap.buffer, snap.width, snap.height, 0f, false)
+                    _uiState.update { cur ->
+                        val isEditingThis = cur.maskEditTarget == MaskEditTarget.APPLIED_STAGE &&
+                            cur.selectedAppliedStageId == t.stageId
+                        cur.copy(
+                            appliedStages = cur.appliedStages.map { st ->
+                                if (st.id == t.stageId) st.copy(maskData = restored) else st
+                            },
+                            overlayMaskData = if (isEditingThis) restored else cur.overlayMaskData,
+                            canUndoMask = hasMore,
+                        )
+                    }
+                }
                 is UndoTarget.Paper -> {
                     val (mapSnap, w, h) = synchronized(maskBufferLock) {
                         paperCutLayerMasks[t.layerId] = snap.buffer.copyOf()
@@ -849,7 +958,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val bmp = state.previewBitmap ?: return
         viewModelScope.launch(maskEditDispatcher) {
-            if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
+            if (state.maskEditTarget == MaskEditTarget.APPLIED_STAGE) {
+                val stageId = state.selectedAppliedStageId ?: return@launch
+                val stage = _uiState.value.appliedStages.firstOrNull { it.id == stageId } ?: return@launch
+                val (curBuf, w, h) = ensureAppliedStageMaskBuffer(bmp, stage)
+                val prevSnap = synchronized(maskBufferLock) { curBuf.copyOf() }
+                pushUndoSnapshot(UndoTarget.AppliedStage(stageId), w, h, prevSnap)
+                val fullBuf = FloatArray(w * h) { 1f }
+                synchronized(maskBufferLock) {
+                    appliedStageMasks[stageId] = Triple(fullBuf, w, h)
+                }
+                publishAppliedStageMaskEdit(stageId, fullBuf.copyOf(), w, h)
+            } else if (state.maskEditTarget == MaskEditTarget.PAPER_CUT_LAYER) {
                 val layerId = state.selectedPaperLayerId ?: return@launch
                 val paperCfg = state.effects.filterIsInstance<PaperCut3DConfig>().firstOrNull() ?: return@launch
                 val layer = paperCfg.layers.firstOrNull { it.id == layerId } ?: return@launch
@@ -899,6 +1019,53 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 _uiState.update { it.copy(maskData = updated, polygonPoints = emptyList()) }
             }
+        }
+    }
+
+    private fun ensureAppliedStageMaskBuffer(
+        bmp: Bitmap,
+        stage: AppliedFilterStage,
+    ): Triple<FloatArray, Int, Int> {
+        synchronized(maskBufferLock) {
+            appliedStageMasks[stage.id]?.let { return it }
+        }
+        val existing = stage.maskData
+        val entry = if (existing != null && existing.alpha.isNotEmpty() && existing.width > 0 && existing.height > 0) {
+            val buf = FloatArray(existing.alpha.size) { i -> (existing.alpha[i].toInt() and 0xFF) / 255f }
+            Triple(buf, existing.width, existing.height)
+        } else {
+            val (w, h) = maskGenerator.getMaskDimensions(bmp)
+            Triple(FloatArray(w * h) { 1f }, w, h)
+        }
+        synchronized(maskBufferLock) {
+            appliedStageMasks[stage.id] = entry
+        }
+        return entry
+    }
+
+    private fun publishAppliedStageMaskEdit(stageId: String, bufCopy: FloatArray, w: Int, h: Int) {
+        val updatedMask = maskGenerator.generateMaskFromFloatBuffer(
+            rawBuffer = bufCopy,
+            width = w,
+            height = h,
+            featherRadius = 0f,
+            invert = false,
+        )
+        _uiState.update { cur ->
+            val isEditingThis = cur.maskEditTarget == MaskEditTarget.APPLIED_STAGE &&
+                cur.selectedAppliedStageId == stageId
+            cur.copy(
+                appliedStages = cur.appliedStages.map { st ->
+                    if (st.id == stageId) {
+                        st.copy(
+                            maskData = updatedMask,
+                            maskConfig = st.maskConfig.copy(mode = MaskMode.CUSTOM),
+                        )
+                    } else st
+                },
+                overlayMaskData = if (isEditingThis) updatedMask else cur.overlayMaskData,
+                hasUnsavedEdits = true,
+            )
         }
     }
 
