@@ -10,7 +10,7 @@ class ArtPresetSerializationTest {
 
     @Test
     fun roundTripAllCatalogPresetsAndStylesPreserveDefaultColors() {
-        assertEquals(30, PresetCatalog.styles.size)
+        assertEquals(29, PresetCatalog.styles.size)
         for (style in PresetCatalog.styles) {
             assertTrue("Missing presets for style ${style.id}", PresetCatalog.presetsForStyle(style.id).isNotEmpty())
         }
@@ -29,10 +29,6 @@ class ArtPresetSerializationTest {
                 preset.effects.filterIsInstance<FauvismConfig>().forEach { f ->
                     assertEquals(0f, f.colorWildness, 1e-4f)
                     assertEquals(0f, f.hueShiftDeg, 1e-4f)
-                }
-                preset.effects.filterIsInstance<PaperCut3DConfig>().forEach { p ->
-                    assertEquals(PaperCutPalette.PHOTO_MATTE, p.palette)
-                    assertEquals(PaperCutFrame.NONE, p.frame)
                 }
                 preset.effects.filterIsInstance<ConstructivismConfig>().forEach { c ->
                     assertEquals(ConstructivismColorMode.PHOTO_STRONGEST, c.colorMode)
@@ -65,11 +61,6 @@ class ArtPresetSerializationTest {
                 BlockyReliefConfig(heightMode = BlockHeightMode.RANDOM_TILES, gridDensity = 14f, elevation = 0.75f, seed = 88),
                 ConstructivismConfig(mode = ConstructivismMode.LOW_POLY, colorMode = ConstructivismColorMode.RODCHENKO),
                 KuwaharaConfig(brushRadius = 5.5f, eccentricity = 0.85f, paintTexture = 0.7f),
-                PaperCut3DConfig(
-                    palette = PaperCutPalette.MOONLIT_TEAL,
-                    frame = PaperCutFrame.CIRCLE,
-                    layers = PaperCutLayer.defaultLayers(5) + PaperCutLayer(id = "custom_1", name = "Tower", orderIndex = 5),
-                ),
                 CubismConfig(mode = CubismMode.HARD_EDGE, palette = CubismPalette.ANALYTICAL_OCHRE, planeShading = 0.7f, brushTexture = 0.5f),
                 MangaConfig(colorMode = MangaColorMode.COLOR_MANGA, speedLines = 0.45f),
                 FauvismConfig(brushScale = 0.65f, colorWildness = 0.85f),
@@ -118,7 +109,6 @@ class ArtPresetSerializationTest {
             "blocky_relief",
             "constructivism",
             "kuwahara",
-            "paper_cut_3d",
             "cubism",
             "manga",
             "fauvism",
@@ -150,12 +140,12 @@ class ArtPresetSerializationTest {
     }
 
     @Test
-    fun legacyM2PresetsAndOldPaperLayersDeserializeSafely() {
+    fun legacyM2PresetsDeserializeSafely() {
         val legacyJson = """
             {
               "id": "legacy_plus",
               "name": "Legacy M2 Preset",
-              "styleId": "paper_cut_3d",
+              "styleId": "shattered_glass",
               "schemaVersion": 1,
               "effects": [
                 {
@@ -163,12 +153,6 @@ class ArtPresetSerializationTest {
                   "shardDensity": 12.0,
                   "shiftStrength": 0.45,
                   "crackHighlight": 0.65
-                },
-                {
-                  "type": "paper_cut_3d",
-                  "layers": [
-                    { "id": 0, "label": "Far Sky", "visible": true, "orderIndex": 0 }
-                  ]
                 },
                 {
                   "type": "cloth_warp",
@@ -188,11 +172,7 @@ class ArtPresetSerializationTest {
         assertEquals(17, cfg.seed)
         assertTrue(cfg.enabled)
 
-        val pc = decoded.effects[1] as PaperCut3DConfig
-        assertEquals("0", pc.layers.single().id)
-        assertEquals("Far Sky", pc.layers.single().name)
-
-        val cloth = decoded.effects[2] as ClothWarpConfig
+        val cloth = decoded.effects[1] as ClothWarpConfig
         assertEquals(ClothWarpMode.PULL_SWATH, cloth.mode)
         assertEquals(ClothWarpLayerOrder.OVER_UNMASKED, cloth.layerOrder)
         assertEquals(1, cloth.points.size)

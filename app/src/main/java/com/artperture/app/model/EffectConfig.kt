@@ -62,37 +62,6 @@ data class KuwaharaConfig(
 ) : EffectConfig
 
 @Serializable
-enum class PaperCutPalette {
-    PHOTO_MATTE,
-    MOONLIT_TEAL,
-    WARM_TERRACOTTA,
-}
-
-@Serializable
-enum class PaperCutFrame {
-    NONE,
-    CIRCLE,
-    ROUNDED_RECT,
-}
-
-@Serializable
-@SerialName("paper_cut_3d")
-data class PaperCut3DConfig(
-    val palette: PaperCutPalette = PaperCutPalette.PHOTO_MATTE,
-    val frame: PaperCutFrame = PaperCutFrame.NONE,
-    val layerCount: Int = 5,
-    val smoothness: Float = 0.65f,
-    val shadowDepth: Float = 0.72f,
-    val layerSpacing: Float = 0.55f,
-    val edgeSimplification: Float = 0.65f,
-    val lightAngleDeg: Float = 315f,
-    val paperGrain: Float = 0.25f,
-    val layers: List<PaperCutLayer> = PaperCutLayer.defaultLayers(5),
-    override val opacity: Float = 1f,
-    override val enabled: Boolean = true,
-) : EffectConfig
-
-@Serializable
 enum class CubismPalette {
     PHOTO_SYNTHETIC,
     ANALYTICAL_OCHRE,

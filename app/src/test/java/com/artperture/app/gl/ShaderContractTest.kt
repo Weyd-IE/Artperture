@@ -31,7 +31,7 @@ class ShaderContractTest {
             .listFiles { f -> f.isFile && f.name.endsWith("_frag.glsl") }
             ?.map { it.name }
             .orEmpty()
-        assertEquals(34, fragFiles.size)
+        assertEquals(32, fragFiles.size)
 
         val requiredTokens = listOf(
             "#version 300 es",
@@ -72,8 +72,6 @@ class ShaderContractTest {
             "constructivism_frag.glsl" to listOf("uMode", "uColorMode", "uShapeScale", "uAngleRad", "uBeamIntensity", "uPosterGrain", "uFocalPoint"),
             "kuwahara_blur_frag.glsl" to listOf("uLocalTexelSize"),
             "kuwahara_filter_frag.glsl" to listOf("uTensorTex", "uBrushRadius", "uEccentricity", "uSharpness", "uFlowSwirl", "uPaintTexture"),
-            "papercut_smooth_frag.glsl" to listOf("uSmoothness"),
-            "papercut_shadowbox_frag.glsl" to listOf("uSmoothTex", "uLayerMapTex", "uHasLayerMap", "uPalette", "uFrameMode", "uLayerCount", "uShadowDepth", "uLayerSpacing", "uLightAngleRad", "uPaperGrain"),
             "cubism_frag.glsl" to listOf("uMode", "uPalette", "uFacetSize", "uFractureShift", "uAngleJitter", "uEdgeInk", "uPlaneShading", "uBrushTexture"),
             "cloth_warp_frag.glsl" to listOf("uMode", "uLayerOrder", "uPointCount", "uClothPoints", "uClothScales", "uClothCtrl", "uClothCtrl2", "uPullStrength", "uClothRadius", "uFoldCount", "uFoldSheen", "uRefraction", "uRadialTwist"),
             "blocky_relief_frag.glsl" to listOf("uHeightMode", "uLegoStuds", "uGridDensity", "uElevation", "uShadowDepth", "uBevelStrength", "uHeightJitter", "uLightAngleRad", "uSeed"),

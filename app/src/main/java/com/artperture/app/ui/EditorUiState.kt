@@ -23,9 +23,6 @@ import com.artperture.app.model.MangaColorMode
 import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskData
-import com.artperture.app.model.PaperCut3DConfig
-import com.artperture.app.model.PaperCutFrame
-import com.artperture.app.model.PaperCutPalette
 import kotlin.math.abs
 
 enum class EditorTab(val label: String) {
@@ -43,7 +40,6 @@ enum class MaskTool {
 
 enum class MaskEditTarget {
     EFFECT_MASK,
-    PAPER_CUT_LAYER,
     APPLIED_STAGE,
 }
 
@@ -71,7 +67,6 @@ data class EditorUiState(
     val isComputingMask: Boolean = false,
     val maskTool: MaskTool = MaskTool.NONE,
     val maskEditTarget: MaskEditTarget = MaskEditTarget.EFFECT_MASK,
-    val selectedPaperLayerId: String? = null,
     val selectedAppliedStageId: String? = null,
     val maskAddMode: Boolean = true,
     val brushSize: Float = 0.08f,
@@ -99,7 +94,6 @@ data class EditorUiState(
             when (eff) {
                 is LutGradeConfig -> eff.enabled && eff.opacity > 0.001f && eff.intensity > 0.001f
                 is FauvismConfig -> eff.colorWildness > 0.001f || abs(eff.hueShiftDeg) > 0.5f
-                is PaperCut3DConfig -> eff.palette != PaperCutPalette.PHOTO_MATTE || eff.frame != PaperCutFrame.NONE
                 is ConstructivismConfig -> eff.colorMode != ConstructivismColorMode.PHOTO_STRONGEST
                 is CubismConfig -> eff.palette != CubismPalette.PHOTO_SYNTHETIC
                 is MangaConfig -> eff.colorMode != MangaColorMode.COLOR_MANGA

@@ -18,7 +18,6 @@ import com.artperture.app.model.LutGradeConfig
 import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MirrorDimensionConfig
 import com.artperture.app.model.MobAuraConfig
-import com.artperture.app.model.PaperCut3DConfig
 import com.artperture.app.model.PhantomThiefConfig
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.PortalRippleConfig
@@ -47,7 +46,6 @@ class EffectRegistry(private val context: Context) {
                 is BlockyReliefConfig -> BlockyReliefPass(context)
                 is ConstructivismConfig -> ConstructivismPass(context)
                 is KuwaharaConfig -> AnisotropicKuwaharaPass(context)
-                is PaperCut3DConfig -> PaperCut3DPass(context)
                 is CubismConfig -> CubismPass(context)
                 is MangaConfig -> MangaPass(context)
                 is FauvismConfig -> FauvismPass(context)

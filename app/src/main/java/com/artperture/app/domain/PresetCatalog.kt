@@ -31,10 +31,6 @@ import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MirrorDimensionConfig
 import com.artperture.app.model.MirrorDimensionMode
 import com.artperture.app.model.MobAuraConfig
-import com.artperture.app.model.PaperCut3DConfig
-import com.artperture.app.model.PaperCutFrame
-import com.artperture.app.model.PaperCutLayer
-import com.artperture.app.model.PaperCutPalette
 import com.artperture.app.model.PhantomThiefConfig
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.PortalRippleConfig
@@ -60,7 +56,6 @@ enum class StyleCategory(val label: String) {
     ANIME_COMIC("Anime & Comic"),
     GEOMETRIC("Geometric"),
     PAINTERLY("Painterly"),
-    PAPER_3D("3D Paper"),
     COLOR("Color"),
 }
 
@@ -73,7 +68,6 @@ data class StyleDescriptor(
 object PresetCatalog {
     const val STYLE_VORTEX_SWIRL = "vortex_swirl"
     const val STYLE_POST_IMPRESSIONISM = "kuwahara"
-    const val STYLE_PAPER_CUT_3D = "paper_cut_3d"
     const val STYLE_CONSTRUCTIVISM = "constructivism"
     const val STYLE_LOW_POLY = "low_poly"
     const val STYLE_CUBISM = "cubism"
@@ -131,7 +125,6 @@ object PresetCatalog {
         StyleDescriptor(STYLE_LOW_POLY, "Low-Poly Facets", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_CUBISM, "Cubism", StyleCategory.GEOMETRIC),
         StyleDescriptor(STYLE_STAINED_GLASS, "Stained Glass", StyleCategory.GEOMETRIC),
-        StyleDescriptor(STYLE_PAPER_CUT_3D, "3D Paper Cut", StyleCategory.PAPER_3D),
         StyleDescriptor(STYLE_LUT_GRADE, "Color Grade", StyleCategory.COLOR),
     )
 
@@ -221,45 +214,6 @@ object PresetCatalog {
                         sharpness = 10.0f,
                         flowSwirl = 0.65f,
                         paintTexture = 0.85f,
-                    )
-                ),
-            ),
-            // 3D Layered Paper Cut (Original photo colors & Full Bleed by default)
-            ArtPreset(
-                id = "papercut_photo_matte",
-                name = "Photo Paper Cut",
-                styleId = STYLE_PAPER_CUT_3D,
-                effects = listOf(
-                    PaperCut3DConfig(
-                        palette = PaperCutPalette.PHOTO_MATTE,
-                        frame = PaperCutFrame.NONE,
-                        layerCount = 5,
-                        smoothness = 0.65f,
-                        shadowDepth = 0.72f,
-                        layerSpacing = 0.55f,
-                        edgeSimplification = 0.68f,
-                        lightAngleDeg = 315f,
-                        paperGrain = 0.25f,
-                        layers = PaperCutLayer.defaultLayers(5),
-                    )
-                ),
-            ),
-            ArtPreset(
-                id = "papercut_deep_relief",
-                name = "Deep Craft Relief",
-                styleId = STYLE_PAPER_CUT_3D,
-                effects = listOf(
-                    PaperCut3DConfig(
-                        palette = PaperCutPalette.PHOTO_MATTE,
-                        frame = PaperCutFrame.NONE,
-                        layerCount = 6,
-                        smoothness = 0.72f,
-                        shadowDepth = 0.86f,
-                        layerSpacing = 0.80f,
-                        edgeSimplification = 0.75f,
-                        lightAngleDeg = 315f,
-                        paperGrain = 0.30f,
-                        layers = PaperCutLayer.defaultLayers(6),
                     )
                 ),
             ),

@@ -109,10 +109,6 @@ import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.MaskConfig
 import com.artperture.app.model.MaskMode
 import com.artperture.app.model.MaskOverlayColor
-import com.artperture.app.model.PaperCut3DConfig
-import com.artperture.app.model.PaperCutFrame
-import com.artperture.app.model.PaperCutLayer
-import com.artperture.app.model.PaperCutPalette
 import com.artperture.app.model.PointillismConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.model.ShatteredGlassMode
@@ -191,26 +187,6 @@ data class WorkspaceCallbacks(
         paintTexture: Float?,
         opacity: Float?,
     ) -> Unit,
-    val onUpdatePaperCut3D: (
-        palette: PaperCutPalette?,
-        frame: PaperCutFrame?,
-        layerCount: Int?,
-        smoothness: Float?,
-        shadowDepth: Float?,
-        layerSpacing: Float?,
-        edgeSimplification: Float?,
-        lightAngleDeg: Float?,
-        paperGrain: Float?,
-        opacity: Float?,
-    ) -> Unit,
-    val onSelectPaperLayer: (String) -> Unit,
-    val onAddPaperLayer: (name: String, seedMode: MaskMode?) -> Unit,
-    val onRenamePaperLayer: (layerId: String, newName: String) -> Unit,
-    val onDeletePaperLayer: (layerId: String) -> Unit,
-    val onEditPaperLayerMask: (layerId: String) -> Unit,
-    val onTogglePaperLayerVisibility: (String) -> Unit,
-    val onMovePaperLayer: (String, Int) -> Unit,
-    val onUpdatePaperLayerDepth: (String, Float) -> Unit,
     val onUpdateCubism: (
         mode: CubismMode?,
         palette: CubismPalette?,
@@ -560,7 +536,6 @@ private fun iconForStyle(styleId: String): ImageVector = when (styleId) {
     PresetCatalog.STYLE_VORTEX_SWIRL -> Icons.Default.Cyclone
     PresetCatalog.STYLE_CLOTH_WARP -> Icons.Default.Waves
     PresetCatalog.STYLE_POST_IMPRESSIONISM -> Icons.Default.Brush
-    PresetCatalog.STYLE_PAPER_CUT_3D -> Icons.Default.Layers
     PresetCatalog.STYLE_BLOCKY_RELIEF -> Icons.Default.ViewModule
     PresetCatalog.STYLE_FAUVISM -> Icons.Default.ColorLens
     PresetCatalog.STYLE_SHATTERED_GLASS -> Icons.Default.BrokenImage
@@ -784,30 +759,6 @@ private fun AdjustTabContent(
                     }
                 }
                 OpacitySlider(cfg.opacity) { callbacks.onUpdateShatteredGlass(null, null, null, null, null, null, it) }
-            }
-        }
-
-        effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()?.let { cfg ->
-            LabeledSlider("Silhouette Smooth", "${(cfg.smoothness * 100).roundToInt()}%", cfg.smoothness, 0f..1f) {
-                callbacks.onUpdatePaperCut3D(null, null, null, it, null, null, null, null, null, null)
-            }
-            LabeledSlider("Edge Simplification", "${(cfg.edgeSimplification * 100).roundToInt()}%", cfg.edgeSimplification, 0f..1f) {
-                callbacks.onUpdatePaperCut3D(null, null, null, null, null, null, it, null, null, null)
-            }
-            LabeledSlider("Shadow Depth", "${(cfg.shadowDepth * 100).roundToInt()}%", cfg.shadowDepth, 0f..1f) {
-                callbacks.onUpdatePaperCut3D(null, null, null, null, it, null, null, null, null, null)
-            }
-            AdvancedToggle(showAdvanced) { showAdvanced = !showAdvanced }
-            if (showAdvanced) {
-                LabeledSlider("Light Angle", "${cfg.lightAngleDeg.roundToInt()}°", cfg.lightAngleDeg, 0f..360f) {
-                    callbacks.onUpdatePaperCut3D(null, null, null, null, null, null, null, it, null, null)
-                }
-                LabeledSlider("Paper Grain", "${(cfg.paperGrain * 100).roundToInt()}%", cfg.paperGrain, 0f..1f) {
-                    callbacks.onUpdatePaperCut3D(null, null, null, null, null, null, null, null, it, null)
-                }
-                OpacitySlider(cfg.opacity) {
-                    callbacks.onUpdatePaperCut3D(null, null, null, null, null, null, null, null, null, it)
-                }
             }
         }
 
@@ -1128,21 +1079,13 @@ private fun LayersTabContent(
 ) {
     val effects = state.effects
     val maskConfig = state.maskConfig
-    val paperCfg = effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()
     val hasVortex = effects.any { it is VortexSwirlConfig }
-
-    var showAddLayerDialog by remember { mutableStateOf(false) }
-    var renamingLayer by remember { mutableStateOf<PaperCutLayer?>(null) }
 
     if (state.maskTool != MaskTool.NONE) {
         val targetLabel = when (state.maskEditTarget) {
             MaskEditTarget.APPLIED_STAGE -> {
                 val sName = state.appliedStages.firstOrNull { it.id == state.selectedAppliedStageId }?.styleName ?: "Filter"
                 "Erase Filter: $sName"
-            }
-            MaskEditTarget.PAPER_CUT_LAYER -> {
-                val lName = paperCfg?.layers?.firstOrNull { it.id == state.selectedPaperLayerId }?.name ?: "Layer"
-                "Editing Layer: $lName"
             }
             MaskEditTarget.EFFECT_MASK -> "Editing Mask Selection"
         }
@@ -1261,117 +1204,6 @@ private fun LayersTabContent(
             HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
         }
 
-        if (paperCfg != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "3D Paper Cut Layers (Top = Front)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ArtpertureColors.TextPrimary,
-                )
-                TextButton(onClick = { showAddLayerDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Layer")
-                }
-            }
-            LabeledSlider("Auto Layer Bands", "${paperCfg.layerCount}", paperCfg.layerCount.toFloat(), 3f..7f, steps = 3) {
-                callbacks.onUpdatePaperCut3D(null, null, it.roundToInt(), null, null, null, null, null, null, null)
-            }
-            LabeledSlider("Layer Spacing", "${(paperCfg.layerSpacing * 100).roundToInt()}%", paperCfg.layerSpacing, 0f..1f) {
-                callbacks.onUpdatePaperCut3D(null, null, null, null, null, it, null, null, null, null)
-            }
-
-            val orderedLayers = paperCfg.layers.sortedByDescending { it.orderIndex }
-            val activeSelectedId = state.selectedPaperLayerId ?: orderedLayers.firstOrNull()?.id
-            orderedLayers.forEach { layer ->
-                val isSelected = layer.id == activeSelectedId
-                Surface(
-                    onClick = { callbacks.onSelectPaperLayer(layer.id) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) ArtpertureColors.SurfaceElevated else Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = { callbacks.onTogglePaperLayerVisibility(layer.id) },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = "Toggle layer visibility",
-                                tint = if (layer.visible) ArtpertureColors.AccentAmber else ArtpertureColors.TextSecondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Text(
-                            text = layer.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (layer.visible) ArtpertureColors.TextPrimary else ArtpertureColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = { callbacks.onEditPaperLayerMask(layer.id) },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(Icons.Default.Brush, contentDescription = "Paint/trace layer mask", tint = ArtpertureColors.AccentAmber, modifier = Modifier.size(16.dp))
-                        }
-                        IconButton(
-                            onClick = { renamingLayer = layer },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = "Rename layer", modifier = Modifier.size(15.dp))
-                        }
-                        IconButton(
-                            onClick = { callbacks.onMovePaperLayer(layer.id, +1) },
-                            modifier = Modifier.size(26.dp),
-                        ) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Bring forward", modifier = Modifier.size(15.dp))
-                        }
-                        IconButton(
-                            onClick = { callbacks.onMovePaperLayer(layer.id, -1) },
-                            modifier = Modifier.size(26.dp),
-                        ) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = "Send backward", modifier = Modifier.size(15.dp))
-                        }
-                        if (paperCfg.layers.size > 1 && layer.autoBandIndex == null) {
-                            IconButton(
-                                onClick = { callbacks.onDeletePaperLayer(layer.id) },
-                                modifier = Modifier.size(26.dp),
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete custom layer", tint = ArtpertureColors.TextSecondary, modifier = Modifier.size(15.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            orderedLayers.firstOrNull { it.id == activeSelectedId }?.let { sel ->
-                LabeledSlider(
-                    label = "${sel.name} Depth Offset",
-                    valueText = "${(sel.depthOffset * 100).roundToInt()}%",
-                    value = sel.depthOffset,
-                    valueRange = -0.35f..0.35f,
-                ) {
-                    callbacks.onUpdatePaperLayerDepth(sel.id, it)
-                }
-            }
-
-            HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
-        }
-
         // Selective Masking section
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1460,27 +1292,6 @@ private fun LayersTabContent(
                 }
             }
         }
-    }
-
-    if (showAddLayerDialog) {
-        AddPaperLayerDialog(
-            onConfirm = { name, seedMode ->
-                showAddLayerDialog = false
-                callbacks.onAddPaperLayer(name, seedMode)
-            },
-            onDismiss = { showAddLayerDialog = false },
-        )
-    }
-
-    renamingLayer?.let { target ->
-        RenameLayerDialog(
-            initialName = target.name,
-            onConfirm = { newName ->
-                renamingLayer = null
-                callbacks.onRenamePaperLayer(target.id, newName)
-            },
-            onDismiss = { renamingLayer = null },
-        )
     }
 }
 
@@ -1655,82 +1466,6 @@ private fun OverlayColorSwatchRow(
 }
 
 @Composable
-private fun AddPaperLayerDialog(
-    onConfirm: (name: String, seedMode: MaskMode?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf("Custom Layer") }
-    var seedMode by remember { mutableStateOf<MaskMode?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add 3D Paper Layer") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Layer Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("Seed Shape From", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
-                val options = listOf<Pair<MaskMode?, String>>(
-                    null to "Blank (Paint)",
-                    MaskMode.SKY_ONLY to "Sky",
-                    MaskMode.SUBJECT_ONLY to "Subject",
-                    MaskMode.FOREGROUND_ONLY to "Foreground",
-                    MaskMode.BACKGROUND_ONLY to "Background",
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(options, key = { it.first?.name ?: "BLANK" }, contentType = { "seed_mode" }) { (mode, label) ->
-                        FilterChip(
-                            selected = seedMode == mode,
-                            onClick = { seedMode = mode },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(name, seedMode) }) { Text("Add") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun RenameLayerDialog(
-    initialName: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rename Layer") },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Layer Name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
 private fun ColorTabContent(
     activeStyleId: String,
     effects: List<EffectConfig>,
@@ -1781,38 +1516,6 @@ private fun ColorTabContent(
             }
             LabeledSlider("Hue Shift", "${cfg.hueShiftDeg.roundToInt()}°", cfg.hueShiftDeg, -90f..90f) {
                 callbacks.onUpdateFauvism(null, null, null, null, null, it, null)
-            }
-            HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
-        }
-
-        effects.filterIsInstance<PaperCut3DConfig>().firstOrNull()?.let { cfg ->
-            Text("Paper Palette (Optional)", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    PaperCutPalette.PHOTO_MATTE to "Original",
-                    PaperCutPalette.MOONLIT_TEAL to "Moonlit Teal",
-                    PaperCutPalette.WARM_TERRACOTTA to "Terracotta",
-                ).forEach { (pal, label) ->
-                    FilterChip(
-                        selected = cfg.palette == pal,
-                        onClick = { callbacks.onUpdatePaperCut3D(pal, null, null, null, null, null, null, null, null, null) },
-                        label = { Text(label) },
-                    )
-                }
-            }
-            Text("Shadowbox Frame (Optional)", style = MaterialTheme.typography.labelMedium, color = ArtpertureColors.TextSecondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    PaperCutFrame.NONE to "Full Bleed",
-                    PaperCutFrame.CIRCLE to "Circle Box",
-                    PaperCutFrame.ROUNDED_RECT to "Mat Frame",
-                ).forEach { (frm, label) ->
-                    FilterChip(
-                        selected = cfg.frame == frm,
-                        onClick = { callbacks.onUpdatePaperCut3D(null, frm, null, null, null, null, null, null, null, null) },
-                        label = { Text(label) },
-                    )
-                }
             }
             HorizontalDivider(color = ArtpertureColors.BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
         }

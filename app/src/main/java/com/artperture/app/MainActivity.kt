@@ -7,32 +7,49 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artperture.app.io.GalleryAppPreference
 import com.artperture.app.model.ConstructivismConfig
 import com.artperture.app.model.MangaConfig
 import com.artperture.app.model.ShatteredGlassConfig
 import com.artperture.app.ui.EditorViewModel
 import com.artperture.app.ui.MaskEditTarget
 import com.artperture.app.ui.MaskTool
+import com.artperture.app.ui.components.AboutScreen
 import com.artperture.app.ui.components.CanvasExtraCallbacks
 import com.artperture.app.ui.components.EditorScreen
+import com.artperture.app.ui.components.SettingsScreen
 import com.artperture.app.ui.components.WorkspaceCallbacks
 import com.artperture.app.ui.theme.ArtpertureTheme
+
+private enum class AppDestination {
+    EDITOR,
+    SETTINGS,
+    ABOUT,
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: EditorViewModel by viewModels()
 
     private val photoPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            viewModel.loadImage(uri, fromShareIntent = false)
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                viewModel.loadImage(uri, fromShareIntent = false)
+            }
         }
     }
 
@@ -53,10 +70,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private val shatterBackdropLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            viewModel.loadShatterBackdrop(uri)
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                viewModel.loadShatterBackdrop(uri)
+            }
+        }
+    }
+
+    private fun launchGalleryPicker(launcher: ActivityResultLauncher<Intent>) {
+        val intent = GalleryAppPreference.buildPickImageIntent(this)
+        runCatching { launcher.launch(intent) }.onFailure {
+            runCatching { launcher.launch(GalleryAppPreference.defaultGetContentIntent()) }
         }
     }
 
@@ -98,7 +125,7 @@ class MainActivity : ComponentActivity() {
                         onSavePreset = viewModel::saveCurrentAsPreset,
                         onDeleteUserPreset = viewModel::deleteUserPreset,
                         onPickCustomLut = { customLutLauncher.launch(arrayOf("*/*")) },
-                        onPickShatterBackdrop = { shatterBackdropLauncher.launch("image/*") },
+                        onPickShatterBackdrop = { launchGalleryPicker(shatterBackdropLauncher) },
                         onClearShatterBackdrop = viewModel::clearShatterBackdrop,
                         onUpdateActiveEffect = viewModel::updateActiveEffect,
                         onRandomizeSwirlSeed = viewModel::randomizeSwirlSeed,
@@ -149,33 +176,6 @@ class MainActivity : ComponentActivity() {
                         onUpdateKuwahara = { radius, ecc, sharp, swirl, tex, opacity ->
                             viewModel.updateKuwaharaParams(radius, ecc, sharp, swirl, tex, opacity)
                         },
-                        onUpdatePaperCut3D = { pal, frm, layers, smooth, shadow, spacing, simp, angle, grain, opacity ->
-                            viewModel.updatePaperCut3DParams(
-                                palette = pal,
-                                frame = frm,
-                                layerCount = layers,
-                                smoothness = smooth,
-                                shadowDepth = shadow,
-                                layerSpacing = spacing,
-                                edgeSimplification = simp,
-                                lightAngleDeg = angle,
-                                paperGrain = grain,
-                                opacity = opacity,
-                            )
-                        },
-                        onSelectPaperLayer = viewModel::selectPaperLayer,
-                        onAddPaperLayer = viewModel::addPaperLayer,
-                        onRenamePaperLayer = viewModel::renamePaperLayer,
-                        onDeletePaperLayer = viewModel::deletePaperLayer,
-                        onEditPaperLayerMask = { layerId ->
-                            viewModel.enterMaskEditMode(
-                                target = MaskEditTarget.PAPER_CUT_LAYER,
-                                paperLayerId = layerId,
-                            )
-                        },
-                        onTogglePaperLayerVisibility = viewModel::togglePaperLayerVisibility,
-                        onMovePaperLayer = viewModel::movePaperLayer,
-                        onUpdatePaperLayerDepth = viewModel::updatePaperLayerDepth,
                         onUpdateCubism = { mode, pal, size, shift, jitter, ink, shading, brush, opacity ->
                             viewModel.updateCubismParams(mode, pal, size, shift, jitter, ink, shading, brush, opacity)
                         },
@@ -249,49 +249,80 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                EditorScreen(
-                    state = state,
-                    workspaceCallbacks = workspaceCallbacks,
-                    onPickPhoto = {
-                        photoPickerLauncher.launch("image/*")
-                    },
-                    onPickSafFolder = { safFolderLauncher.launch(null) },
-                    onOpenExportSheet = viewModel::openExportSheet,
-                    onDismissExportSheet = viewModel::dismissExportSheet,
-                    onSelectExportQuality = viewModel::selectExportQuality,
-                    onStartExport = viewModel::startExport,
-                    onComparingChanged = viewModel::setComparingOriginal,
-                    onToggleHandles = viewModel::toggleHandlesVisible,
-                    onAddSwirlAnchor = viewModel::addSwirlAnchor,
-                    onMoveSwirlAnchor = viewModel::moveSwirlAnchor,
-                    onRemoveSwirlAnchor = viewModel::removeSwirlAnchor,
-                    onMoveFocalPoint = { x, y ->
-                        val effects = viewModel.uiState.value.effects
-                        when {
-                            effects.any { it is ConstructivismConfig } -> viewModel.updateConstructivismParams(focalX = x, focalY = y)
-                            effects.any { it is ShatteredGlassConfig } -> viewModel.updateShatteredGlassParams(impactX = x, impactY = y)
-                            effects.any { it is MangaConfig } -> viewModel.updateMangaParams(focusX = x, focusY = y)
-                        }
-                    },
-                    onSelectClothPoint = viewModel::selectClothWarpPoint,
-                    onAddClothPoint = { x, y -> viewModel.addClothWarpPoint(x, y) },
-                    onMoveClothPoint = viewModel::moveClothWarpPoint,
-                    onRemoveClothPoint = viewModel::removeClothWarpPoint,
-                    onBeginMaskStroke = viewModel::beginMaskStroke,
-                    onPaintMaskSegment = viewModel::paintMaskSegment,
-                    onAddPolygonPoint = viewModel::addPolygonPoint,
-                    onApplyPolygon = viewModel::applyPolygonSelection,
-                    canvasExtraCallbacks = canvasExtraCallbacks,
-                    onConfirmReplaceShare = viewModel::confirmReplaceWithSharedPhoto,
-                    onDismissReplaceShare = viewModel::dismissIncomingSharePrompt,
-                    onDownloadUpdate = { url ->
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }
-                    },
-                    onDismissUpdate = viewModel::dismissAvailableUpdate,
-                    onSnackbarShown = viewModel::clearSnackbar,
-                )
+                var destination by rememberSaveable { mutableStateOf(AppDestination.EDITOR) }
+
+                BackHandler(enabled = destination != AppDestination.EDITOR) {
+                    destination = when (destination) {
+                        AppDestination.ABOUT -> AppDestination.SETTINGS
+                        AppDestination.SETTINGS -> AppDestination.EDITOR
+                        AppDestination.EDITOR -> AppDestination.EDITOR
+                    }
+                }
+
+                when (destination) {
+                    AppDestination.EDITOR -> EditorScreen(
+                        state = state,
+                        workspaceCallbacks = workspaceCallbacks,
+                        onPickPhoto = { launchGalleryPicker(photoPickerLauncher) },
+                        onPickSafFolder = { safFolderLauncher.launch(null) },
+                        onOpenSettings = { destination = AppDestination.SETTINGS },
+                        onOpenExportSheet = viewModel::openExportSheet,
+                        onDismissExportSheet = viewModel::dismissExportSheet,
+                        onSelectExportQuality = viewModel::selectExportQuality,
+                        onStartExport = viewModel::startExport,
+                        onComparingChanged = viewModel::setComparingOriginal,
+                        onToggleHandles = viewModel::toggleHandlesVisible,
+                        onAddSwirlAnchor = viewModel::addSwirlAnchor,
+                        onMoveSwirlAnchor = viewModel::moveSwirlAnchor,
+                        onRemoveSwirlAnchor = viewModel::removeSwirlAnchor,
+                        onMoveFocalPoint = { x, y ->
+                            val effects = viewModel.uiState.value.effects
+                            when {
+                                effects.any { it is ConstructivismConfig } -> viewModel.updateConstructivismParams(focalX = x, focalY = y)
+                                effects.any { it is ShatteredGlassConfig } -> viewModel.updateShatteredGlassParams(impactX = x, impactY = y)
+                                effects.any { it is MangaConfig } -> viewModel.updateMangaParams(focusX = x, focusY = y)
+                            }
+                        },
+                        onSelectClothPoint = viewModel::selectClothWarpPoint,
+                        onAddClothPoint = { x, y -> viewModel.addClothWarpPoint(x, y) },
+                        onMoveClothPoint = viewModel::moveClothWarpPoint,
+                        onRemoveClothPoint = viewModel::removeClothWarpPoint,
+                        onBeginMaskStroke = viewModel::beginMaskStroke,
+                        onPaintMaskSegment = viewModel::paintMaskSegment,
+                        onAddPolygonPoint = viewModel::addPolygonPoint,
+                        onApplyPolygon = viewModel::applyPolygonSelection,
+                        canvasExtraCallbacks = canvasExtraCallbacks,
+                        onConfirmReplaceShare = viewModel::confirmReplaceWithSharedPhoto,
+                        onDismissReplaceShare = viewModel::dismissIncomingSharePrompt,
+                        onDownloadUpdate = { url ->
+                            runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        onDismissUpdate = viewModel::dismissAvailableUpdate,
+                        onSnackbarShown = viewModel::clearSnackbar,
+                    )
+
+                    AppDestination.SETTINGS -> SettingsScreen(
+                        safFolderName = state.safFolderName,
+                        onBack = { destination = AppDestination.EDITOR },
+                        onPickSafFolder = { safFolderLauncher.launch(null) },
+                        onOpenAbout = { destination = AppDestination.ABOUT },
+                    )
+
+                    AppDestination.ABOUT -> AboutScreen(
+                        availableUpdate = state.availableUpdate,
+                        snackbarMessage = state.snackbarMessage,
+                        onBack = { destination = AppDestination.SETTINGS },
+                        onCheckForUpdates = viewModel::checkForUpdatesManually,
+                        onOpenUrl = { url ->
+                            runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        },
+                        onSnackbarShown = viewModel::clearSnackbar,
+                    )
+                }
             }
         }
     }

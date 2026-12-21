@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.artperture.app.domain.AnchorWeightProvider
 import com.artperture.app.domain.MaskProcessor
-import com.artperture.app.domain.PaperCutLayerBuilder
 import com.artperture.app.model.MaskData
 import com.artperture.app.model.MaskMode
 import com.google.mediapipe.framework.image.ByteBufferExtractor
@@ -37,14 +36,6 @@ class ImageMaskGenerator(private val context: Context) {
         val skyMask: FloatArray,
     )
 
-    private data class CachedPaperCut(
-        val sourceBitmap: Bitmap,
-        val semanticDepth: FloatArray,
-        val layerCount: Int,
-        val edgeSimplification: Float,
-        val cleanedLabels: IntArray,
-    )
-
     private var selfieSegmenter: ImageSegmenter? = null
     private var deeplabSegmenter: ImageSegmenter? = null
     private var selfieInitAttempted = false
@@ -52,7 +43,6 @@ class ImageMaskGenerator(private val context: Context) {
     @Volatile
     private var released = false
     private var cache: CachedMasks? = null
-    private var paperCutCache: CachedPaperCut? = null
 
     fun getMaskDimensions(sourceBitmap: Bitmap): Pair<Int, Int> {
         val longEdge = maxOf(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
@@ -112,59 +102,6 @@ class ImageMaskGenerator(private val context: Context) {
         )
     }
 
-    @Synchronized
-    fun generatePaperCutAutoMasks(
-        sourceBitmap: Bitmap,
-        layerCount: Int,
-        edgeSimplification: Float,
-    ): Triple<Int, Int, Map<String, FloatArray>> {
-        val cached = ensureCached(sourceBitmap)
-        val n = layerCount.coerceIn(3, 7)
-        val simp = edgeSimplification.coerceIn(0f, 1f)
-        val cleaned = ensureCleanedPaperCutLabels(sourceBitmap, cached, n, simp)
-        val masks = PaperCutLayerBuilder.extractAutoLayerMasks(cleaned, cached.width, cached.height, n)
-        return Triple(cached.width, cached.height, masks)
-    }
-
-    private fun ensureCleanedPaperCutLabels(
-        sourceBitmap: Bitmap,
-        cached: CachedMasks,
-        layerCount: Int,
-        edgeSimplification: Float,
-    ): IntArray {
-        val existingPc = paperCutCache
-        val depthField = if (existingPc != null && existingPc.sourceBitmap === sourceBitmap) {
-            existingPc.semanticDepth
-        } else {
-            PaperCutLayerBuilder.buildSemanticDepthField(
-                argbPixels = cached.argbPixels,
-                width = cached.width,
-                height = cached.height,
-                backgroundMask = cached.backgroundMask,
-                skyMask = cached.skyMask,
-            )
-        }
-
-        return if (
-            existingPc != null &&
-            existingPc.sourceBitmap === sourceBitmap &&
-            existingPc.layerCount == layerCount &&
-            abs(existingPc.edgeSimplification - edgeSimplification) < 0.01f
-        ) {
-            existingPc.cleanedLabels
-        } else {
-            PaperCutLayerBuilder.quantizeAndCleanLayers(
-                depthField = depthField,
-                width = cached.width,
-                height = cached.height,
-                layerCount = layerCount,
-                edgeSimplification = edgeSimplification,
-            ).also { labels ->
-                paperCutCache = CachedPaperCut(sourceBitmap, depthField, layerCount, edgeSimplification, labels)
-            }
-        }
-    }
-
     fun markReleased() {
         released = true
     }
@@ -173,7 +110,6 @@ class ImageMaskGenerator(private val context: Context) {
     fun release() {
         released = true
         cache = null
-        paperCutCache = null
         runCatching { selfieSegmenter?.close() }
         runCatching { deeplabSegmenter?.close() }
         selfieSegmenter = null
@@ -187,7 +123,6 @@ class ImageMaskGenerator(private val context: Context) {
         if (existing != null && existing.sourceBitmap === sourceBitmap) {
             return existing
         }
-        paperCutCache = null
 
         val longEdge = maxOf(sourceBitmap.width, sourceBitmap.height).coerceAtLeast(1)
         val scale = (MASK_MAX_LONG_EDGE.toFloat() / longEdge.toFloat()).coerceAtMost(1f)

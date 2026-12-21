@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ fun EditorScreen(
     workspaceCallbacks: WorkspaceCallbacks,
     onPickPhoto: () -> Unit,
     onPickSafFolder: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenExportSheet: () -> Unit,
     onDismissExportSheet: () -> Unit,
     onSelectExportQuality: (JpegQuality) -> Unit,
@@ -141,12 +143,18 @@ fun EditorScreen(
                     if (state.previewBitmap != null) {
                         FilledTonalButton(
                             onClick = onOpenExportSheet,
-                            modifier = Modifier.padding(end = 8.dp),
+                            modifier = Modifier.padding(end = 4.dp),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
                             Text("Export")
                         }
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                        )
                     }
                 },
             )
